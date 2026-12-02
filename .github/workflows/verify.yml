@@ -62,7 +62,7 @@ jobs:
           node --check worker/google-auth.js
           node --check scripts/build.mjs
       - name: Unit tests
-        run: node --test tests/play-client.test.cjs tests/search-parser.test.cjs tests/worker.test.mjs tests/worker-v2.test.mjs tests/checkin-fixed64.test.mjs tests/acquire-runtime.test.cjs
+        run: npm test
       - name: Verify transport contract
         run: |
           grep -q 'google-play-downloader.basil-as.workers.dev' api-patch.js

@@ -2,6 +2,12 @@
   "name": "google-play-downloader",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node scripts/build.mjs", "test": "node --test tests/*.test.cjs tests/*.test.mjs" },
-  "devDependencies": { "wrangler": "^4.127.1" }
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.cjs tests/*.test.mjs",
+    "check:family": "node scripts/check-family.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.127.1"
+  }
 }

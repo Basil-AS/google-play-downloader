@@ -8,8 +8,7 @@ export const PACKAGE_LIKE_RE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]*)+$/;
 export const state = { query:"", app:null, resolved:[], searchController:null, suggestionController:null, resolveController:null, searchCache:new Map(), startedAt:0, timer:null, progressDepth:0 };
 export const $ = selector => document.querySelector(selector);
 export const dom = { searchInput:$("#searchInput"), clearSearch:$("#clearSearch"), suggestions:$("#searchSuggestions"), results:$("#searchResults"), apiStatus:$("#apiStatus"), progressCard:$("#progressCard"), progressText:$("#progressText"), progressTime:$("#progressTime"), appCard:$("#appCard"), appTitle:$("#appTitle"), appPackage:$("#appPackage"), appMeta:$("#appMeta"), openPlay:$("#openPlay"), variantsCard:$("#variantsCard"), variants:$("#variants"), diagnostics:$("#diagnostics"), diagnosticsBlock:$("#diagnosticsBlock"), variantCount:$("#variantCount") };
-export function escapeHtml(value=""){return String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;")}
-export function formatBytes(bytes){const value=Number(bytes);if(!Number.isFinite(value)||value<=0)return"—";const units=["Б","КБ","МБ","ГБ"];const index=Math.min(Math.floor(Math.log(value)/Math.log(1024)),units.length-1);return`${(value/1024**index).toFixed(index>1?1:0)} ${units[index]}`}
+export { escapeHtml, formatBytes } from "./family.js";
 export function normalize(value){return String(value||"").normalize("NFKC").toLocaleLowerCase("ru-RU").trim()}
 export function extractPackage(input){return P?.extractPackage?.(input)||""}
 export function searchTokens(value){return normalize(value).split(/[^\p{L}\p{N}._-]+/u).filter(token=>token.length>=2)}
