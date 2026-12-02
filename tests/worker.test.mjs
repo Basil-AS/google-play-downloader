@@ -142,3 +142,20 @@ test("Worker retries delivery once after HTTP 429", async () => {
     const req=new Request("https://worker/api/fdfe/delivery?doc=com.example.app&ot=1&vc=1&gl=US",{headers:{Origin:"https://basil-as.github.io","X-Play-Headers":b64({Authorization:"Bearer x"})}}); const res=await worker.fetch(req,{ASSETS:assets}); assert.equal(res.status,200); assert.equal(calls,2);
   } finally {globalThis.fetch=oldFetch;}
 });
+
+test("Google download follows documented gvt1 CDN redirect without leaking cookies",async()=>{
+ const previous=globalThis.fetch,calls=[];
+ globalThis.fetch=async (target,init)=>{calls.push({url:String(target),headers:new Headers(init.headers)});return calls.length===1?new Response(null,{status:302,headers:{Location:"https://rr1.example.gvt1.com/download/file.apk"}}):new Response(new Uint8Array([80,75,3,4]),{status:206,headers:{"Content-Range":"bytes 0-3/100"}})};
+ try{
+  const u=new URL("https://worker.example/api/download");u.searchParams.set("url","https://play.googleapis.com/download/by-token/sample");u.searchParams.set("h",Buffer.from(JSON.stringify({Cookie:"fixture=1"})).toString("base64url"));
+  const r=await worker.fetch(new Request(u,{headers:{Range:"bytes=0-3"}}),{});
+  assert.equal(r.status,206);assert.equal(calls.length,2);assert.equal(calls[0].headers.get("Cookie"),"fixture=1");assert.equal(calls[1].headers.get("Cookie"),null);assert.equal(calls[1].headers.get("Range"),"bytes=0-3");
+ }finally{globalThis.fetch=previous}
+});
+test("Google CDN redirect exception does not allow foreign hosts or initial arbitrary CDN proxy",async()=>{
+ const previous=globalThis.fetch;let count=0;globalThis.fetch=async()=>{count++;return new Response(null,{status:302,headers:{Location:"https://rr1.gvt1.com.evil.example/file.apk"}})};
+ try{
+  const url=new URL("https://worker.example/api/download");url.searchParams.set("url","https://play.googleapis.com/download/by-token/sample");assert.equal((await worker.fetch(new Request(url),{})).status,403);assert.equal(count,1);
+  url.searchParams.set("url","https://rr1.example.gvt1.com/file.apk");assert.equal((await worker.fetch(new Request(url),{})).status,403);assert.equal(count,1);
+ }finally{globalThis.fetch=previous}
+});
