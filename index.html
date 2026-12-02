@@ -27,10 +27,10 @@
 
   <main class="page-shell"><div class="family-title"><div><h1>Google Play APK Downloader</h1><p>APK и APKS · выбор профиля устройства</p></div></div>
     <section id="search" class="search-panel" aria-labelledby="search-title">
-      <div class="search-heading"><div><h2 id="search-title">Поиск приложений</h2></div><div id="apiStatus" class="api-status" data-kind="neutral">Проверяю API…</div></div>
+      <div class="search-heading"><div><h2 id="search-title">Поиск приложений</h2></div><div id="apiStatus" class="api-status" role="status" data-kind="neutral">Проверяю API…</div></div>
       <div class="search-control">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="m16.5 16.5 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="searchInput" type="search" autocomplete="off" spellcheck="false" placeholder="Название, com.whatsapp или ссылка Google Play" aria-label="Поиск Google Play">
+        <input id="searchInput" type="search" maxlength="300" autocomplete="off" spellcheck="false" placeholder="Название, com.whatsapp или ссылка Google Play" aria-label="Поиск Google Play">
         <button id="clearSearch" class="clear-search hidden" type="button" aria-label="Очистить поиск">×</button>
         <button id="submitSearch" class="button primary" type="button">Найти</button><div id="searchSuggestions" class="suggestions" hidden></div>
       </div>
