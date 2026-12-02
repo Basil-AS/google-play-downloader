@@ -8,3 +8,6 @@ Configure one of these Cloudflare Worker options:
 2. Custom dispenser: set Worker variable `PLAY_DISPENSER_URL` to your own HTTPS Aurora-compatible dispenser endpoint.
 
 The public frontend never receives either Cloudflare secret. `/api/health` only exposes the active mode (`direct-google`, `custom-dispenser`, or `unconfigured`).
+
+
+The deployed entrypoint is `worker/site-worker-v2.js`. An explicit request to `/api/auth?mode=anonymous` may use the Aurora public dispenser (or the configured `PLAY_DISPENSER_URL`). Normal authentication still requires explicit configuration. Public deployments must not use a personal Google account: the existing protocol returns a scoped Play bearer token to the browser. Restrict access to private direct-auth deployments. The endpoint does not expose the master AAS token.

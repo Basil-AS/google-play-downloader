@@ -3,12 +3,12 @@ import {
   PACKAGE_RE, PACKAGE_PREFIX_RE, PACKAGE_LIKE_RE,
   normalize, extractPackage, escapeHtml,
   fileRows, selectedArchitectures, settings
-} from "./common.js?v=20260902-11";
+} from "./common.js?v=20261202-1";
 import {
   setStatus, emptyState, loadingState, showError,
   startProgress, progress, stopProgress,
   renderResults, renderSelectedApp, renderResolved
-} from "./render.js?v=20260902-11";
+} from "./render.js?v=20261202-1";
 
 const SEARCH_TTL_MS = 2 * 60 * 1000;
 const SEARCH_CACHE_PREFIX = `gpd:search:${String(transport?.version || "unknown")}:`;
@@ -57,10 +57,11 @@ function sessionWrite(key, rows) {
 async function cachedSearch(query, signal, cfg, fresh = false) {
   const key = cacheKey(query, cfg);
   const memory = state.searchCache.get(key);
-  if (memory?.expiresAt > Date.now()) return memory.rows;
+  signal?.throwIfAborted();
+  if (!fresh && memory?.expiresAt > Date.now()) return memory.rows;
 
   const stored = sessionRead(key);
-  if (stored) {
+  if (!fresh && stored) {
     state.searchCache.set(key, { expiresAt: Date.now() + SEARCH_TTL_MS, rows: stored });
     return stored;
   }
@@ -105,6 +106,7 @@ async function searchPrefix(prefix, signal, cfg, fresh) {
 }
 
 export async function selectPackage(packageName, options = {}) {
+  abortResolve();
   const pkg = extractPackage(packageName) || packageName;
   if (!PACKAGE_RE.test(pkg)) throw new Error("Некорректный package name");
 
@@ -129,6 +131,7 @@ export async function selectPackage(packageName, options = {}) {
       density: cfg.density,
       fresh: profileChanged
     });
+    signal?.throwIfAborted();
     if (!app?.package || normalize(app.package) !== normalize(pkg)) {
       throw new Error("Google Play не вернул точное совпадение package");
     }
@@ -149,6 +152,8 @@ export async function searchApps(query) {
   const trimmed = String(query || "").trim();
   if (trimmed.length < 2) return;
 
+  abortResolve();
+  state.app = null;
   state.searchController?.abort();
   const controller = new AbortController();
   state.searchController = controller;
@@ -265,6 +270,7 @@ async function resolveOne(packageName, arch, cfg, signal, fresh) {
 
 export async function resolveSelected() {
   if (!state.app) return;
+  const packageName = state.app.package;
   const arches = selectedArchitectures();
   if (!arches.length) throw new Error("Выберите хотя бы одну архитектуру");
 
@@ -286,12 +292,13 @@ export async function resolveSelected() {
       progress(`${ARCH_LABELS[arch] || arch}: details → delivery → acquire/purchase fallback (${index + 1}/${arches.length})`);
       try {
         const result = await resolveOne(
-          state.app.package,
+          packageName,
           arch,
           cfg,
           controller.signal,
           cfg.fresh || profileChanged
         );
+        if (controller.signal.aborted || state.resolveController !== controller) return;
         result.arch = arch;
         result.archLabel = ARCH_LABELS[arch] || arch;
         state.resolved.push(result);
@@ -312,8 +319,8 @@ export async function resolveSelected() {
     );
     dom.variantsCard.scrollIntoView({ behavior: "smooth", block: "start" });
   } finally {
-    button.disabled = false;
-    stopProgress();
+    if (!state.resolveController || state.resolveController === controller) button.disabled = false;
+    if (state.resolveController === controller) stopProgress();
   }
 }
 

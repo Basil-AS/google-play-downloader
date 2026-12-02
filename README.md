@@ -141,3 +141,12 @@ Live external smoke оставлен ручным, чтобы downtime Google н
 См. [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), [`AUTH_SETUP.md`](AUTH_SETUP.md) и [`CONTRIBUTORS.md`](CONTRIBUTORS.md).
 
 Google Play является товарным знаком Google LLC. Репозиторий не связан и не аффилирован с Google или Aurora OSS.
+
+
+## Связанный проект
+
+[RuStore Downloader](https://basil-as.github.io/rustore-downloader/) — оригинальные APK из RuStore.
+
+### Диагностика delivery
+
+DF-DFERH-01 — отказ Google Play, а не доказательство несовместимости ABI. Проверяйте доступность приложения в выбранном storefront и состояние авторизации. Worker v2 поддерживает отдельный anonymous fallback; его наличие не гарантирует выдачу APK. После обновления Worker требуется реальное smoke-тестирование.

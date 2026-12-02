@@ -182,7 +182,7 @@ function playHeaders(bundle, profile, country = "") {
 }
 
 function authCacheKey(profile, country) {
-  return [profile?.["Build.FINGERPRINT"] || "", profile?.Platforms || "", profile?.["Screen.Density"] || "", country || ""].join("|");
+  return JSON.stringify([country, Object.entries(profile || {}).sort(([a],[b]) => a.localeCompare(b))]);
 }
 
 async function directGoogleAuth(profile, country, env) {
@@ -271,6 +271,8 @@ async function directGoogleAuth(profile, country, env) {
     }
   } catch {}
 
+  for (const [key, value] of directAuthCache) if (value.expiresAt <= Date.now()) directAuthCache.delete(key);
+  if (directAuthCache.size >= 128) directAuthCache.delete(directAuthCache.keys().next().value);
   directAuthCache.set(cacheKey, { expiresAt: Date.now() + DIRECT_AUTH_CACHE_MS, data: bundle });
   return bundle;
 }

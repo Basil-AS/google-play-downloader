@@ -87,7 +87,7 @@ function readableStrings(raw, depth = 0, out = []) {
 }
 function playMessage(raw) {
   const list = readableStrings(raw).filter(s => /DF-|Google Play|Ошибка|Error|country|стране|purchase/i.test(s));
-  return list.sort((a, b) => b.length - a.length)[0] || "";
+  return list.map(s => s.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim()).sort((a, b) => b.length - a.length)[0]?.slice(0, 400) || "";
 }
 function target(i) {
   try { const u = new URL(typeof i === "string" || i instanceof URL ? i : i.url); if (u.hostname === "corsproxy.io") { const t = u.searchParams.get("url"); return t ? new URL(t) : u; } return u; } catch { return null; }
@@ -154,7 +154,8 @@ function profileForAnonymous(arch, options = {}) {
 async function anonymousAuth(arch, options = {}) {
   const country = String(options.country || "").toUpperCase();
   const key = `${arch}|${country}|${options.locale || ""}|${options.density || ""}`;
-  const cached = anonymousAuthCache.get(key); if (cached?.expiresAt > Date.now()) return cached.data;
+  options.signal?.throwIfAborted();
+  const cached = anonymousAuthCache.get(key); if (!options.fresh && cached?.expiresAt > Date.now()) return cached.data;
   const origin = window.PlayTransport?.getApiOrigin?.(); if (!origin) throw new Error("anonymous auth backend недоступен");
   const headers = { "Content-Type": "application/json" }; if (country) headers["X-Play-Country"] = country;
   const response = await F(`${origin}/api/auth?mode=anonymous`, { method: "POST", headers, body: JSON.stringify(profileForAnonymous(arch, options)), cache: "no-store", referrerPolicy: "no-referrer", signal: options.signal });
@@ -169,9 +170,12 @@ function finalize(packageName, arch, app, delivery) {
   delivery.splits.forEach(s => { s.name = `${packageName}-${delivery.versionCode}-${s.name}.apk`; });
   return { arch, app, delivery };
 }
-async function resolveWithAuth(packageName, arch, options, auth) {
-  const pre = await B.details(packageName, arch, { ...options, auth });
+async function resolveWithAuth(packageName, arch, options, auth, existingDetails) {
+  const pre = existingDetails || await B.details(packageName, arch, { ...options, auth });
+  options.signal?.throwIfAborted();
   const meta = detailMeta(pre.raw), offerType = meta.offerType || 1, vc = pre.app.versionCode;
+
+  if (pre.app.package !== packageName || !Number.isSafeInteger(vc) || vc <= 0) throw new Error("Google Play вернул некорректный package или versionCode");
 
   // Current playfetch first asks delivery directly. Already-acquired free apps can
   // succeed here without touching the purchase endpoint at all.
@@ -180,7 +184,19 @@ async function resolveWithAuth(packageName, arch, options, auth) {
 
   // Modern Aurora performs acquire best-effort: its error is informative but
   // must not prevent the normal purchase/delivery path.
-  const acquired = await acquireApp(packageName, vc, offerType, auth, options).catch(() => null);
+  if (meta.availabilityRestriction === 2) throw new Error("Google Play: приложение недоступно в текущем storefront");
+  const acquired = await acquireApp(packageName, vc, offerType, auth, options).catch(error => {
+    if (options.signal?.aborted || error?.name === "AbortError") throw error;
+    return null;
+  });
+  if (acquired?.response.ok) {
+    const acquiredToken = B.parsePurchase(acquired.raw);
+    if (acquiredToken) {
+      const afterAcquire = await tryDelivery(packageName, vc, offerType, auth, options, acquiredToken);
+      if (afterAcquire.delivery) return finalize(packageName, arch, { ...pre.app, ...meta, icon: detailIcon(pre.raw) || "" }, afterAcquire.delivery);
+    }
+  }
+  options.signal?.throwIfAborted();
   const purchaseResult = await purchase(packageName, vc, offerType, auth, options);
   if (!purchaseResult.response.ok) {
     const pmsg = playMessage(purchaseResult.raw);
@@ -225,8 +241,11 @@ window.GooglePlayClient = Object.freeze({
     let primaryError;
     try {
       const primary = await B.details(packageName, arch, options);
-      return await resolveWithAuth(packageName, arch, options, primary.auth);
-    } catch (error) { primaryError = error; }
+      return await resolveWithAuth(packageName, arch, options, primary.auth, primary);
+    } catch (error) {
+      if (options.signal?.aborted || error?.name === "AbortError") throw error;
+      primaryError = error;
+    }
 
     // A billing/storefront-bound account can return the localized
     // "purchases are not supported in your country" even for a free app.
@@ -236,6 +255,7 @@ window.GooglePlayClient = Object.freeze({
     if (retryable) {
       try { return await resolveWithAuth(packageName, arch, options, await anonymousAuth(arch, options)); }
       catch (anonymousError) {
+        if (options.signal?.aborted || anonymousError?.name === "AbortError") throw anonymousError;
         throw new Error(`${primaryError?.message || "Google Play purchase failed"}; anonymous fallback: ${anonymousError?.message || anonymousError}`);
       }
     }

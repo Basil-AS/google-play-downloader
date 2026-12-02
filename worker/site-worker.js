@@ -90,7 +90,7 @@ function forwardedHeaders(request, queryValue = "") {
 }
 
 function isAllowedDownload(url) {
-  if (url.protocol !== "https:") return false;
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
   const host = url.hostname.toLowerCase();
   return host === "play.googleapis.com" ||
     host === "android.clients.google.com" ||
@@ -101,8 +101,11 @@ function isAllowedDownload(url) {
 
 function retryDelayMs(headers, fallbackMs) {
   const raw = headers?.get?.("Retry-After");
+  if (raw === null || raw === undefined || !String(raw).trim()) return fallbackMs;
   const seconds = Number(raw);
   if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  const date = Date.parse(raw);
+  if (Number.isFinite(date)) return Math.max(0, Math.min(date - Date.now(), MAX_RETRY_AFTER_MS));
   return fallbackMs;
 }
 
@@ -290,12 +293,27 @@ async function handleDownload(request, url, cors) {
   try { target = new URL(url.searchParams.get("url") || ""); }
   catch { return jsonError("Invalid download URL", 400, cors); }
   if (!isAllowedDownload(target)) return jsonError("Download host not allowed", 403, cors);
-  const headers = forwardedHeaders(request, url.searchParams.get("h") || "");
+  const headers = new Headers();
+  // Only CDN cookies are needed here; never relay a Play bearer token to a CDN.
+  const input = decodeBase64Url(request.headers.get("X-Play-Headers") || url.searchParams.get("h") || "");
+  const cookie = Object.entries(input || {}).find(([key]) => key.toLowerCase() === "cookie")?.[1];
+  if (typeof cookie === "string" && cookie.length <= 8192 && !/[\r\n]/.test(cookie)) headers.set("Cookie", cookie);
   const range = request.headers.get("Range");
   if (range) headers.set("Range", range);
   let upstream;
-  try { upstream = await fetch(target.toString(), { headers, redirect: "follow" }); }
-  catch { return jsonError("Google download unavailable", 502, cors); }
+  try {
+    for (let hop = 0; hop <= 5; hop++) {
+      upstream = await fetch(target.toString(), { headers, redirect: "manual" });
+      if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+      const location = upstream.headers.get("Location");
+      await upstream.body?.cancel().catch(() => {});
+      if (!location || hop === 5) return jsonError("Invalid Google download redirect", 502, cors);
+      const next = new URL(location, target);
+      if (!isAllowedDownload(next)) return jsonError("Download redirect host not allowed", 403, cors);
+      if (next.origin !== target.origin) headers.delete("Cookie");
+      target = next;
+    }
+  } catch { return jsonError("Google download unavailable", 502, cors); }
   const responseHeaders = new Headers({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
   for (const name of ["Content-Type", "Content-Length", "Accept-Ranges", "Content-Range", "ETag", "Last-Modified"]) {
     const value = upstream.headers.get(name); if (value) responseHeaders.set(name, value);

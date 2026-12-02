@@ -45,7 +45,7 @@ test("runtime uses delivery-first then acquire -> query purchase -> token delive
       app: { package: packageName, versionCode: 2 },
       raw: new Uint8Array()
     }),
-    parsePurchase: () => "delivery-token",
+    parsePurchase: () => calls.length === 2 ? "" : "delivery-token",
     parseDelivery: () => {
       parseDeliveryCount += 1;
       if (parseDeliveryCount < 3) return { versionCode: 0, base: { name: "base.apk", url: "", cookies: [] }, splits: [], additional: [] };

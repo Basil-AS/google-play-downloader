@@ -55,7 +55,7 @@
     const timer = setTimeout(() => controller.abort(new DOMException('Timeout', 'AbortError')), ms);
     const abort = () => controller.abort(externalSignal?.reason);
     if (externalSignal) { if (externalSignal.aborted) abort(); else externalSignal.addEventListener('abort', abort, { once: true }); }
-    return { signal: controller.signal, clear: () => clearTimeout(timer) };
+    return { signal: controller.signal, clear: () => { clearTimeout(timer); externalSignal?.removeEventListener('abort', abort); } };
   }
 
   function relayUrl(target, forwardedHeaders = {}) {
@@ -76,6 +76,7 @@
       if (!response.ok) { const text = await response.text().catch(() => ''); throw new Error(`HTTP ${response.status}${text ? `: ${text.slice(0, 140)}` : ''}`); }
       return response;
     } catch (error) {
+      if ((options.signal || init.signal)?.aborted) throw error;
       if (error?.name === 'AbortError') throw new Error(`Timeout при запросе ${new URL(target).hostname}`);
       throw error;
     } finally { timeout.clear(); }
@@ -90,7 +91,7 @@
     let last;
     for (const attempt of attempts) {
       try { const response = await attempt(); if (!response.ok) throw new Error(`HTTP ${response.status}`); const data = await response.json(); if (!data?.authToken || !data?.gsfId) throw new Error('dispenser не вернул authToken/gsfId'); return data; }
-      catch (error) { last = error; }
+      catch (error) { if (signal?.aborted) throw error; last = error; }
     }
     throw new Error(`Не удалось получить anonymous Google Play auth: ${last?.message || last}`);
   }
@@ -99,7 +100,8 @@
   function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { } }
 
   async function getAuth(arch = 'arm64', options = {}) {
-    const key = AUTH_CACHE_PREFIX + arch;
+    options.signal?.throwIfAborted();
+    const key = AUTH_CACHE_PREFIX + [arch, options.country || "", options.locale || "", options.density || ""].join("|");
     if (!options.fresh) { const raw = storageGet(key); if (raw) try { const cached = JSON.parse(raw); if (cached?.expiresAt > Date.now() && cached?.data?.authToken) return cached.data; } catch { } }
     const data = await dispenserFetch(profileFor(arch), options.signal);
     storageSet(key, JSON.stringify({ expiresAt: Date.now() + AUTH_TTL_MS, data })); return data;
@@ -155,7 +157,7 @@
   }
 
   function extractStrings(raw, depth = 0, out = []) { if (depth > 8) return out; let fields; try { fields = new ProtoDecoder(raw).readAll(); } catch { return out; } for (const [, wt, v] of fields) { if (wt !== 2 || !(v instanceof Uint8Array)) continue; const s = str(v); if (/^[\x20-\x7e]{4,}$/.test(s)) out.push(s); if (v.length > 4) extractStrings(v, depth + 1, out); } return out; }
-  function parseDelivery(raw) { for (const payload of [21, 5, 4, 6]) { const fields = navigate(raw, 1, payload, 2); if (fields.length && safeGoogleUrl(firstString(fields, 3))) return extractDelivery(fields); } const url = extractStrings(raw).map(safeGoogleUrl).find(Boolean) || ''; return { versionCode: 0, base: { name: 'base.apk', url, size: 0, sha1: '', sha256: '', cookies: [] }, splits: [], additional: [] }; }
+  function parseDelivery(raw) { for (const payload of [21, 5, 4, 6]) { const fields = navigate(raw, 1, payload, 2); if (fields.length && safeGoogleUrl(firstString(fields, 3))) return extractDelivery(fields); } const url = ''; return { versionCode: 0, base: { name: 'base.apk', url, size: 0, sha1: '', sha256: '', cookies: [] }, splits: [], additional: [] }; }
 
   function findDocs(raw, depth = 0, out = []) { if (depth > 10) return out; let fields; try { fields = new ProtoDecoder(raw).readAll(); } catch { return out; } const pkg = firstString(fields, 1), title = firstString(fields, 5); if (PACKAGE_RE.test(pkg) && title) { out.push({ package: pkg, title, developer: firstString(fields, 6) }); return out; } for (const [, wt, v] of fields) if (wt === 2 && v instanceof Uint8Array && v.length > 20) findDocs(v, depth + 1, out); return out; }
 
