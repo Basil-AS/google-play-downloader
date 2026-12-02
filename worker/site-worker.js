@@ -89,9 +89,12 @@ function forwardedHeaders(request, queryValue = "") {
   return output;
 }
 
-function isAllowedDownload(url) {
+function isAllowedDownload(url, redirect = false) {
   if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
   const host = url.hostname.toLowerCase();
+  // Google documents gvt1.com and dl.google.com as APK/update CDN endpoints.
+  // Permit them only after a redirect from the existing trusted download origins.
+  if (redirect && (host.endsWith(".gvt1.com") || host === "dl.google.com" || host === "dl-ssl.google.com")) return true;
   return host === "play.googleapis.com" ||
     host === "android.clients.google.com" ||
     host.endsWith(".googleusercontent.com") ||
@@ -309,7 +312,7 @@ async function handleDownload(request, url, cors) {
       await upstream.body?.cancel().catch(() => {});
       if (!location || hop === 5) return jsonError("Invalid Google download redirect", 502, cors);
       const next = new URL(location, target);
-      if (!isAllowedDownload(next)) return jsonError("Download redirect host not allowed", 403, cors);
+      if (!isAllowedDownload(next, true)) return jsonError("Download redirect host not allowed: " + next.hostname, 403, cors, "DOWNLOAD_REDIRECT_DENIED");
       if (next.origin !== target.origin) headers.delete("Cookie");
       target = next;
     }
