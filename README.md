@@ -153,3 +153,10 @@ DF-DFERH-01 — отказ Google Play, а не доказательство н�
 
 
 Проверка проблемного приложения в реальном API: `PACKAGE=ru.aliexpress.buyer PLAY_COUNTRY=RU node scripts/resolve-live.mjs`. Скрипт запускает браузерные модули, получает delivery и проверяет первые четыре байта APK через HTTP Range. Региональный отказ считается ошибкой smoke, а не успешной сборкой. Если обе сессии ограничены, используйте официально доступный источник; регион запроса не меняет страну аккаунта автоматически.
+
+
+[AppGallery Downloader](https://basil-as.github.io/appgallery-downloader/) — загрузчик Android APK из Huawei AppGallery.
+
+## Downloader family parity
+
+The three repositories share `js/family.js`, `tests/family.test.mjs` and `scripts/check-family.mjs`. Keep them byte-identical; coordinate changes in all three PRs. Run `npm run check:family` with sibling checkouts or `npm run check:family -- --remote` after all PRs merge. RuStore main is the canonical shared source. Store-specific APIs and existing deployments remain independent. [Target API contract and rollout](https://github.com/Basil-AS/appgallery-downloader/blob/master/docs/store-family.md).
