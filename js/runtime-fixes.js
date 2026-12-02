@@ -5,7 +5,7 @@ const searchIcons = new Map();
 const anonymousAuthCache = new Map();
 const dec = new TextDecoder();
 const enc = new TextEncoder();
-const V = "20260902-6";
+const V = "20261202-2";
 
 // Synced with pyplay/Aurora GPlayApi 3.6.4 (2026). Google can answer
 // DF-DFERH-01 when these capability blobs are stale or absent.
@@ -184,7 +184,11 @@ async function resolveWithAuth(packageName, arch, options, auth, existingDetails
 
   // Modern Aurora performs acquire best-effort: its error is informative but
   // must not prevent the normal purchase/delivery path.
-  if (meta.availabilityRestriction === 2) throw new Error("Google Play: приложение недоступно в текущем storefront");
+  if (meta.availabilityRestriction === 2) {
+    const error = new Error(`Региональное ограничение Google Play (restriction=2, выбранный регион: ${options.country || "Auto"}, delivery HTTP ${direct.response.status})`);
+    error.code = "GEO_RESTRICTED";
+    throw error;
+  }
   const acquired = await acquireApp(packageName, vc, offerType, auth, options).catch(error => {
     if (options.signal?.aborted || error?.name === "AbortError") throw error;
     return null;
@@ -238,9 +242,9 @@ window.GooglePlayClient = Object.freeze({
     return r.map(x => ({ ...x, icon: icons.get(x.package) || x.icon || "" }));
   },
   async resolve(packageName, arch = "arm64", options = {}) {
-    let primaryError;
+    let primaryError, primary;
     try {
-      const primary = await B.details(packageName, arch, options);
+      primary = await B.details(packageName, arch, options);
       return await resolveWithAuth(packageName, arch, options, primary.auth, primary);
     } catch (error) {
       if (options.signal?.aborted || error?.name === "AbortError") throw error;
@@ -251,12 +255,21 @@ window.GooglePlayClient = Object.freeze({
     // "purchases are not supported in your country" even for a free app.
     // Retry with an Aurora anonymous account; file delivery still comes only
     // from Google's FDFE/CDN and no APK mirror is involved.
-    const retryable = /DF-DFERH-01|purchase|country|стране|покуп/i.test(String(primaryError?.message || ""));
+    const retryable = primaryError?.code === "GEO_RESTRICTED" ||
+      /DF-DFERH-01|purchase|country|стране|покуп|storefront|401|403|auth/i.test(String(primaryError?.message || ""));
     if (retryable) {
-      try { return await resolveWithAuth(packageName, arch, options, await anonymousAuth(arch, options)); }
-      catch (anonymousError) {
+      try {
+        const alternative = await anonymousAuth(arch, { ...options, fresh: true });
+        if (primary?.auth?.authToken === alternative.authToken &&
+            String(primary.auth.gsfId) === String(alternative.gsfId)) {
+          throw new Error("другой режим вернул ту же сессию Google Play");
+        }
+        return await resolveWithAuth(packageName, arch, options, alternative);
+      } catch (anonymousError) {
         if (options.signal?.aborted || anonymousError?.name === "AbortError") throw anonymousError;
-        throw new Error(`${primaryError?.message || "Google Play purchase failed"}; anonymous fallback: ${anonymousError?.message || anonymousError}`);
+        const error = new Error(`Основная сессия: ${primaryError?.message || "Google Play delivery failed"}; альтернативная сессия: ${anonymousError?.message || anonymousError}`);
+        error.code = "PLAY_FALLBACK_FAILED";
+        throw error;
       }
     }
     throw primaryError;

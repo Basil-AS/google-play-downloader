@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
     paths:
+      - scripts/resolve-live.mjs
       - scripts/live-smoke.mjs
       - scripts/storefront-probe.mjs
       - .github/workflows/live-smoke.yml
@@ -29,5 +30,8 @@ jobs:
         run: |
           code="$(curl -sS -o /tmp/body -w '%{http_code}' --max-time 20 'https://google-play-downloader.basil-as.workers.dev/api/download?url=https%3A%2F%2Fexample.com%2Ffile.apk')"
           test "$code" = "403"
-      - name: Probe target storefront availability
-        run: node scripts/storefront-probe.mjs
+      - name: Verify AliExpress RU ARM64 via the actual browser client
+        run: node scripts/resolve-live.mjs
+        env:
+          PACKAGE: ru.aliexpress.buyer
+          PLAY_COUNTRY: RU

@@ -118,3 +118,64 @@ test("runtime uses delivery-first then acquire -> query purchase -> token delive
     assert.match(relay.headers["X-DFE-Phenotype"], /^H4sI/);
   }
 });
+
+
+function restrictedDetails() {
+  // ResponseWrapper.payload.details.doc.availability.restriction = 2.
+  return Uint8Array.from([10,8,18,6,34,4,74,2,40,2]);
+}
+function storefrontRuntime({ alternativeRestricted = false, sameSession = false } = {}) {
+  const calls = [], detailsCalls = [];
+  const primary = {authToken:"primary-test",gsfId:"1"};
+  const alternate = sameSession ? primary : {authToken:"alternative-test",gsfId:"2"};
+  let lastAuth;
+  const empty = {versionCode:0,base:{url:"",cookies:[]},splits:[],additional:[]};
+  const baseClient = {
+    buildHeaders: auth => ({Authorization:"Bearer "+auth.authToken}),
+    relayUrl: (url, headers) => { lastAuth = headers.Authorization; return url; },
+    profileFor: () => ({}),
+    details: async (packageName, arch, options) => {
+      const auth = options.auth || primary;
+      detailsCalls.push(auth.authToken);
+      return {auth, app:{package:packageName,versionCode:2},raw:auth === primary || alternativeRestricted ? restrictedDetails() : new Uint8Array()};
+    },
+    parsePurchase: () => "",
+    parseDelivery: raw => raw[0] === 2 ? {versionCode:2,base:{url:"https://play.googleapis.com/download/base.apk",cookies:[]},splits:[],additional:[]} : empty,
+    search: async () => []
+  };
+  const window = {
+    GooglePlayClient:baseClient,PlayTransport:{getApiOrigin:()=> "https://worker.example"},
+    fetch: async (url, init={}) => {
+      calls.push({url:String(url),auth:lastAuth,init});
+      if (String(url).includes("/api/auth?mode=anonymous")) return Response.json(alternate);
+      return new Response(Uint8Array.from([lastAuth === "Bearer alternative-test" && !alternativeRestricted ? 2 : 1]), {status:200});
+    }
+  };
+  class MutationObserver { observe(){} }
+  const context = vm.createContext({window,document:{documentElement:{},querySelectorAll:()=>[]},
+    MutationObserver,sessionStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},
+    TextEncoder,TextDecoder,URL,URLSearchParams,Uint8Array,Response,crypto:webcrypto,btoa,console,Math,BigInt});
+  context.globalThis = context;
+  vm.runInContext(fs.readFileSync("js/runtime-fixes.js","utf8"),context);
+  return {resolve:()=>window.GooglePlayClient.resolve("ru.aliexpress.buyer","arm64",{country:"RU"}),calls,detailsCalls};
+}
+test("regional refusal triggers a fresh alternative session for the selected country", async () => {
+  const rt=storefrontRuntime();
+  const result=await rt.resolve();
+  assert.equal(result.delivery.base.name,"ru.aliexpress.buyer-2.apk");
+  assert.deepEqual(rt.detailsCalls,["primary-test","alternative-test"]);
+  assert.equal(rt.calls.length,3);
+  assert.equal(rt.calls[1].init.headers["X-Play-Country"],"RU");
+  assert.ok(rt.calls.every(call=>!call.url.includes("/purchase") && !call.url.includes("/acquire")));
+});
+test("both storefronts restricted: no purchase and an explicit diagnostic", async () => {
+  const rt=storefrontRuntime({alternativeRestricted:true});
+  await assert.rejects(rt.resolve(),error=>error.code==="PLAY_FALLBACK_FAILED" && error.message.includes("restriction=2"));
+  assert.equal(rt.calls.length,3);
+  assert.ok(rt.calls.every(call=>!call.url.includes("/purchase") && !call.url.includes("/acquire")));
+});
+test("same session is not retried as an alternative", async () => {
+  const rt=storefrontRuntime({sameSession:true});
+  await assert.rejects(rt.resolve(),/ту же сессию/);
+  assert.equal(rt.calls.length,2);
+});

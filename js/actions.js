@@ -3,12 +3,12 @@ import {
   PACKAGE_RE, PACKAGE_PREFIX_RE, PACKAGE_LIKE_RE,
   normalize, extractPackage, escapeHtml,
   fileRows, selectedArchitectures, settings
-} from "./common.js?v=20261202-1";
+} from "./common.js?v=20261202-2";
 import {
   setStatus, emptyState, loadingState, showError,
   startProgress, progress, stopProgress,
   renderResults, renderSelectedApp, renderResolved
-} from "./render.js?v=20261202-1";
+} from "./render.js?v=20261202-2";
 
 const SEARCH_TTL_MS = 2 * 60 * 1000;
 const SEARCH_CACHE_PREFIX = `gpd:search:${String(transport?.version || "unknown")}:`;
@@ -260,6 +260,7 @@ async function resolveOne(packageName, arch, cfg, signal, fresh) {
   } catch (error) {
     if (signal.aborted) throw error;
     const message = String(error?.message || error);
+    if (error?.code === "PLAY_FALLBACK_FAILED" || error?.code === "GEO_RESTRICTED") throw error;
     if (!fresh && /(?:401|403|auth|token|credential)/i.test(message)) {
       transport.clearAuthCache();
       return P.resolve(packageName, arch, { ...opts, fresh: true });
@@ -313,6 +314,7 @@ export async function resolveSelected() {
     dom.variantCount.textContent = String(state.resolved.length);
     dom.diagnostics.textContent = failures.join("\n");
     dom.diagnosticsBlock.hidden = failures.length === 0;
+    dom.diagnosticsBlock.open = failures.length > 0 && state.resolved.length === 0;
     setStatus(
       state.resolved.length ? `Google Play: ${state.resolved.length} profiles` : "Google Play: delivery error",
       state.resolved.length ? "ok" : "error"
