@@ -5,7 +5,7 @@ const searchIcons = new Map();
 const anonymousAuthCache = new Map();
 const dec = new TextDecoder();
 const enc = new TextEncoder();
-const V = "20261202-2";
+const V = "20261203-7";
 
 // Synced with pyplay/Aurora GPlayApi 3.6.4 (2026). Google can answer
 // DF-DFERH-01 when these capability blobs are stale or absent.

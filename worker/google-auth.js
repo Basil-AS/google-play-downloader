@@ -277,4 +277,10 @@ async function directGoogleAuth(profile, country, env) {
   return bundle;
 }
 
-export { directGoogleAuth };
+function invalidateDirectAuth(bearer,deviceId) {
+  if(!bearer||!deviceId)return;
+  for(const [key,value]of directAuthCache){
+    if("Bearer "+value.data?.authToken===bearer&&String(value.data?.gsfId)===String(deviceId))directAuthCache.delete(key);
+  }
+}
+export { directGoogleAuth, invalidateDirectAuth };

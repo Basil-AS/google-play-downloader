@@ -1,4 +1,4 @@
-import { directGoogleAuth } from "./google-auth.js";
+import { directGoogleAuth, invalidateDirectAuth } from "./google-auth.js";
 
 const GOOGLE_ORIGIN = "https://android.clients.google.com";
 const PLAY_SEARCH_ORIGIN = "https://play-fe.googleapis.com";
@@ -282,6 +282,7 @@ async function handleFdfe(request, url, cors) {
   } catch {
     return jsonError("Google Play FDFE unavailable", 502, cors);
   }
+  if(upstream.status===401)invalidateDirectAuth(headers.get("Authorization"),headers.get("X-DFE-Device-Id"));
   const responseHeaders = new Headers({ "Content-Type": upstream.headers.get("Content-Type") || "application/x-protobuf", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
   const retryAfter = upstream.headers.get("Retry-After");
   if (retryAfter) responseHeaders.set("Retry-After", retryAfter);
