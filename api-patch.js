@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261202-2";
+  const VERSION = "20261203-7";
   const WORKER_ORIGIN = "https://google-play-downloader.basil-as.workers.dev";
   const nativeFetch = window.fetch.bind(window);
   const COUNTRY_MCC = Object.freeze({
@@ -181,7 +181,7 @@
 
   async function health() {
     try {
-      const response = await nativeFetch(apiUrl("/api/health"), { cache: "no-store", referrerPolicy: "no-referrer" });
+      const response = await nativeFetch(apiUrl("/api/health"), { cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) });
       if (!response.ok) return { ok: false, status: response.status, authMode: "unknown" };
       return await response.json();
     } catch (error) {

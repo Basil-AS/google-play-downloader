@@ -3,12 +3,12 @@ import {
   PACKAGE_RE, PACKAGE_PREFIX_RE, PACKAGE_LIKE_RE,
   normalize, extractPackage, escapeHtml,
   fileRows, selectedArchitectures, settings
-} from "./common.js?v=20261202-2";
+} from "./common.js?v=20261203-7";
 import {
   setStatus, emptyState, loadingState, showError,
   startProgress, progress, stopProgress,
   renderResults, renderSelectedApp, renderResolved
-} from "./render.js?v=20261202-2";
+} from "./render.js?v=20261203-7";
 
 const SEARCH_TTL_MS = 2 * 60 * 1000;
 const SEARCH_CACHE_PREFIX = `gpd:search:${String(transport?.version || "unknown")}:`;
@@ -73,8 +73,7 @@ async function cachedSearch(query, signal, cfg, fresh = false) {
     density: cfg.density,
     fresh
   });
-  state.searchCache.set(key, { expiresAt: Date.now() + SEARCH_TTL_MS, rows });
-  sessionWrite(key, rows);
+  if(rows.length){state.searchCache.set(key, { expiresAt: Date.now() + SEARCH_TTL_MS, rows });sessionWrite(key, rows)}
   return rows;
 }
 
@@ -129,7 +128,7 @@ export async function selectPackage(packageName, options = {}) {
       country: cfg.country,
       locale: cfg.locale,
       density: cfg.density,
-      fresh: profileChanged
+      fresh: cfg.fresh || profileChanged
     });
     signal?.throwIfAborted();
     if (!app?.package || normalize(app.package) !== normalize(pkg)) {
@@ -167,9 +166,10 @@ export async function searchApps(query) {
     try {
       await selectPackage(exact, { signal: controller.signal });
     } catch (error) {
-      if (error?.name === "AbortError") return;
-      showError("Package не найден или недоступен", error?.message || String(error));
-      setStatus("Точного совпадения нет", "error");
+      if (controller.signal.aborted || state.searchController!==controller || error?.name === "AbortError") return;
+      const missing=error?.code==="NOT_FOUND"||error?.status===404;
+      showError(missing?"Package недоступен в выбранном профиле":"Не удалось получить карточку Google Play", error?.message || String(error));
+      setStatus(missing?"Точного совпадения нет":"Ошибка Google Play API", "error");
     }
     return;
   }
@@ -185,7 +185,7 @@ export async function searchApps(query) {
   try {
     let rows;
     if (PACKAGE_PREFIX_RE.test(trimmed)) {
-      rows = await searchPrefix(trimmed, controller.signal, cfg, profileChanged);
+      rows = await searchPrefix(trimmed, controller.signal, cfg, cfg.fresh || profileChanged);
       if (controller.signal.aborted || state.query !== trimmed) return;
       if (!rows.length) {
         emptyState("Совпадений по package prefix нет",
@@ -198,7 +198,7 @@ export async function searchApps(query) {
       return;
     }
 
-    rows = await cachedSearch(trimmed, controller.signal, cfg, profileChanged);
+    rows = await cachedSearch(trimmed, controller.signal, cfg, cfg.fresh || profileChanged);
     if (controller.signal.aborted || state.query !== trimmed) return;
     const apps = cleanResults(rows);
     if (!apps.length) {
@@ -210,7 +210,7 @@ export async function searchApps(query) {
     renderResults(apps);
     setStatus(`Google Play вернул: ${apps.length}`, "ok");
   } catch (error) {
-    if (error?.name === "AbortError") return;
+    if (controller.signal.aborted || state.searchController!==controller || error?.name === "AbortError") return;
     console.error(error);
     showError("Не удалось обратиться к Google Play", `${error?.message || error}. Попробуйте ещё раз.`);
     setStatus("Google Play: error", "error");
@@ -231,7 +231,7 @@ export async function updateSuggestions(query) {
   try {
     const cfg = settings();
     const profileChanged = configureTransport(cfg);
-    const rows = await cachedSearch(query, controller.signal, cfg, profileChanged);
+    const rows = await cachedSearch(query, controller.signal, cfg, cfg.fresh || profileChanged);
     if (controller.signal.aborted ||
         dom.searchInput.value.trim() !== query ||
         document.activeElement !== dom.searchInput) return;
