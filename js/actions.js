@@ -3,12 +3,12 @@ import {
   PACKAGE_RE, PACKAGE_PREFIX_RE, PACKAGE_LIKE_RE,
   normalize, extractPackage, escapeHtml,
   fileRows, selectedArchitectures, settings
-} from "./common.js?v=20261203-7";
+} from "./common.js?v=20261209-2";
 import {
   setStatus, emptyState, loadingState, showError,
   startProgress, progress, stopProgress,
   renderResults, renderSelectedApp, renderResolved
-} from "./render.js?v=20261203-7";
+} from "./render.js?v=20261209-2";
 
 const SEARCH_TTL_MS = 2 * 60 * 1000;
 const SEARCH_CACHE_PREFIX = `gpd:search:${String(transport?.version || "unknown")}:`;
@@ -344,9 +344,17 @@ export async function makeApks(arch, button) {
     for (let index = 0; index < files.length; index++) {
       const file = files[index];
       progress(`${ARCH_LABELS[arch] || arch}: ${index + 1}/${files.length} ${file.name}`);
-      const response = await fetch(transport.downloadUrl(file, file.name), { cache: "no-store" });
+      const response = await transport.fetchDownload(file);
       if (!response.ok) throw new Error(`${file.name}: HTTP ${response.status}`);
-      zip.file(file.name, await response.arrayBuffer());
+      const bytes=await response.arrayBuffer(),head=new Uint8Array(bytes,0,Math.min(4,bytes.byteLength));
+      if(head.length!==4||head[0]!==80||head[1]!==75||head[2]!==3||head[3]!==4||file.size&&bytes.byteLength!==Number(file.size))throw new Error(file.name+": неполный или некорректный APK");
+      const expected=String(file.sha256||file.sha1||"");
+      if(/^(?:[a-f0-9]{64}|[a-f0-9]{40})$/i.test(expected)){
+        const digest=await crypto.subtle.digest(expected.length===64?"SHA-256":"SHA-1",bytes);
+        const actual=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+        if(actual!==expected.toLowerCase())throw new Error(file.name+": контрольная сумма не совпала");
+      }
+      zip.file(file.name,bytes);
     }
     zip.file("meta.sai_v1.json", JSON.stringify({
       label: `${result.app.title || result.app.package} ${result.app.version || ""}`.trim(),

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261203-7";
+  const VERSION = "20261209-2";
   const WORKER_ORIGIN = "https://google-play-downloader.basil-as.workers.dev";
   const nativeFetch = window.fetch.bind(window);
   const COUNTRY_MCC = Object.freeze({
@@ -160,6 +160,31 @@
     return apiUrl(`/api/download?${params}`);
   }
 
+  // A cookie-free delivery URL is eligible for a direct, credential-free
+  // request. Existing authorization and signed delivery are unchanged.
+  function directDownloadUrl(file) {
+    if(file?.cookies?.length||!file?.url)return null;
+    try{
+      const u=new URL(file.url),h=u.hostname;
+      if(u.protocol!=="https:"||u.port||u.username||u.password||!(h==="play.googleapis.com"||h==="android.clients.google.com"||h.endsWith(".googleusercontent.com")))return null;
+      return u.href;
+    }catch{return null;}
+  }
+  async function fetchDownload(file,{signal,forceWorker=false}={}) {
+    const direct=forceWorker?null:directDownloadUrl(file);
+    const init={cache:"no-store",referrerPolicy:"no-referrer",credentials:"omit"};
+    if(direct){
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+      try{
+        const r=await nativeFetch(direct,{...init,redirect:"error",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(600000),...(signal?[signal]:[])])});
+        if(r.ok)return r;
+        if(r.status<500){void r.body?.cancel().catch(()=>{});const e=new Error("Google CDN HTTP "+r.status);e.status=r.status;throw e}
+        void r.body?.cancel().catch(()=>{});
+      }catch(e){if(signal?.aborted||e.status&&e.status<500)throw e;}
+      finally{clearTimeout(timer)}
+    }
+    return nativeFetch(downloadUrl(file,file.name),{...init,signal:AbortSignal.any([AbortSignal.timeout(600000),...(signal?[signal]:[])])});
+  }
   function profileSignature(value) {
     return `${value.country}|${value.locale}|${value.density}`;
   }
@@ -199,6 +224,8 @@
     authUrl: () => apiUrl("/api/auth"),
     health,
     downloadUrl,
+    directDownloadUrl,
+    fetchDownload,
     setProfileOptions,
     clearAuthCache,
     nativeFetch

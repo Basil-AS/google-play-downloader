@@ -307,7 +307,7 @@ async function handleDownload(request, url, cors) {
   let upstream;
   try {
     for (let hop = 0; hop <= 5; hop++) {
-      upstream = await fetch(target.toString(), { headers, redirect: "manual" });
+      upstream = await fetch(target.toString(), { headers, redirect: "manual", signal: AbortSignal.timeout(600000) });
       if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
       const location = upstream.headers.get("Location");
       await upstream.body?.cancel().catch(() => {});
@@ -333,7 +333,7 @@ async function handleApi(request, env) {
   if (cors === null) return jsonError("Origin not allowed", 403);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   const url = new URL(request.url);
-  if (url.pathname === "/api/health") return jsonResponse({ ok: true, authMode: authMode(env) }, 200, cors);
+  if (url.pathname === "/api/health") return jsonResponse({ ok: true, authMode: authMode(env), transportRevision: "direct-cdn-v1" }, 200, cors);
   if (url.pathname === "/api/aurora-auth" || url.pathname === "/api/auth") return handleAuth(request, cors, env);
   if (url.pathname.startsWith("/api/fdfe/")) return handleFdfe(request, url, cors);
   if (url.pathname === "/api/download") return handleDownload(request, url, cors);
