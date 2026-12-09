@@ -1,12 +1,17 @@
-import { dom,state,escapeHtml,formatBytes,fileRows,transport } from "./common.js?v=20261209-2";
-export function setStatus(text,kind="neutral"){dom.apiStatus.textContent=text;dom.apiStatus.dataset.kind=kind}
-export function emptyState(title,text){dom.results.innerHTML=`<div class="empty-state"><div class="empty-state-icon">APK</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p></div>`}
-export function loadingState(text="Ищем приложения…"){dom.results.innerHTML=`<div class="loading-state"><span class="spinner" aria-hidden="true"></span><strong>${escapeHtml(text)}</strong></div>`}
-export function showError(title,message){dom.results.innerHTML=`<div class="error-state"><strong>${escapeHtml(title)}</strong><p>${escapeHtml(message)}</p><button type="button" data-action="retry-search">Повторить</button></div>`}
+import {cardMarkup as sharedCard,emptyMarkup,loadingMarkup,errorMarkup,setStatus as sharedStatus} from "./family-components.js?v=2.1.0";
+import { dom,state,escapeHtml,formatBytes,fileRows,transport } from "./common.js?v=20261209-3";
+export function setStatus(text,kind="neutral"){sharedStatus(dom.apiStatus,text,kind)}
+export function emptyState(title,text){dom.results.innerHTML=emptyMarkup(title,text)}
+export function loadingState(text){dom.results.innerHTML=loadingMarkup(text)}
+export function showError(title,message){dom.results.innerHTML=errorMarkup(title,message)}
 export function startProgress(text){state.progressDepth=(state.progressDepth||0)+1;if(state.progressDepth===1){state.startedAt=performance.now();dom.progressTime.textContent="0 с";clearInterval(state.timer);state.timer=setInterval(()=>{dom.progressTime.textContent=`${Math.floor((performance.now()-state.startedAt)/1000)} с`},250)}dom.progressCard.hidden=false;dom.progressText.textContent=text}
 export function progress(text){if((state.progressDepth||0)>0)dom.progressText.textContent=text}
 export function stopProgress(){state.progressDepth=Math.max(0,(state.progressDepth||0)-1);if(state.progressDepth>0)return;clearInterval(state.timer);state.timer=null;dom.progressCard.hidden=true;dom.progressTime.textContent="";dom.progressText.textContent="Подготавливаю запрос."}
-export function resultCard(app){const pkg=escapeHtml(app.package||"");const icon=app.icon?`<img class="app-icon" src="${escapeHtml(app.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'app-icon app-icon-placeholder',textContent:'GP'}))">`:`<div class="app-icon app-icon-placeholder">GP</div>`;return`<article class="app-card" data-package="${pkg}"><div class="app-card-head">${icon}<div class="app-title-wrap"><h3>${escapeHtml(app.title||app.package||"Приложение")}</h3><button class="package-copy" type="button" data-action="copy-package" title="Скопировать package name">${pkg}</button><p class="developer">${escapeHtml(app.developer||"Google Play")}</p></div></div><p class="app-description">${app.version?`Версия ${escapeHtml(app.version)}${app.versionCode?` · versionCode ${escapeHtml(app.versionCode)}`:""}`:"Выберите приложение, чтобы получить точную версию и варианты Google Play delivery."}</p><div class="app-actions"><button class="download-btn" type="button" data-action="select-app">Выбрать</button><a class="text-action" href="https://play.google.com/store/apps/details?id=${encodeURIComponent(app.package||"")}" target="_blank" rel="noopener noreferrer">Google Play ↗</a></div></article>`}
+export function resultCard(app){
+ return sharedCard({packageName:app.package,name:app.title,iconUrl:app.icon,developer:app.developer,description:"Выберите приложение, чтобы получить точную версию и варианты Google Play delivery.",
+   fields:app.version||app.versionCode?[["Версия",app.version||"—","version"],["Version code",app.versionCode||"—"]]:[],
+   actions:[{id:"select-app",label:"Выбрать",primary:true},{label:"Google Play ↗",href:"https://play.google.com/store/apps/details?id="+encodeURIComponent(app.package||"")}]});
+}
 export function renderResults(apps){dom.results.innerHTML=apps.map(resultCard).join("")}
 export function renderSelectedApp(app){dom.appTitle.textContent=app.title||app.package;dom.appPackage.textContent=app.package;dom.appMeta.textContent=[app.developer,app.version,app.versionCode?`versionCode ${app.versionCode}`:""].filter(Boolean).join(" · ");dom.openPlay.href=`https://play.google.com/store/apps/details?id=${encodeURIComponent(app.package)}`;dom.appCard.hidden=false}
 function fileKindLabel(kind){if(kind==="BASE")return"BASE";if(kind==="SPLIT")return"SPLIT";if(kind.includes("OBB"))return"OBB";if(kind.includes("ASSET"))return"ASSET";return kind}
