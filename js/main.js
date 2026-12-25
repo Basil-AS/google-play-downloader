@@ -1,7 +1,7 @@
-import "./runtime-fixes.js?v=20261209-3";
-import { $,dom,state,PACKAGE_RE,PACKAGE_PREFIX_RE,PACKAGE_LIKE_RE,transport } from "./common.js?v=20261209-3";
-import { setStatus,emptyState } from "./render.js?v=20261209-3";
-import { searchApps,selectPackage,resolveSelected,makeApks,makeSingleApk,resetApp } from "./actions.js?v=20261209-3";
+import "./runtime-fixes.js?v=2.3.2";
+import { $,dom,state,PACKAGE_RE,PACKAGE_PREFIX_RE,PACKAGE_LIKE_RE,transport } from "./common.js?v=2.3.2";
+import { setStatus,emptyState } from "./render.js?v=2.3.2";
+import { searchApps,selectPackage,resolveSelected,makeApks,makeSingleApk,resetApp } from "./actions.js?v=2.3.2";
 
 const SEARCH_CACHE_MARKER = "gpd:search:transport-version-v2";
 function invalidateStaleSearchCache(){

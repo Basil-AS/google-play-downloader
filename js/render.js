@@ -1,5 +1,5 @@
-import {cardMarkup as sharedCard,emptyMarkup,loadingMarkup,errorMarkup,setStatus as sharedStatus} from "./family-components.js?v=2.1.0";
-import { dom,state,escapeHtml,formatBytes,fileRows,transport } from "./common.js?v=20261209-3";
+import {cardMarkup as sharedCard,emptyMarkup,loadingMarkup,errorMarkup,setStatus as sharedStatus} from "./family-components.js?v=2.3.2";
+import { dom,state,escapeHtml,formatBytes,fileRows,transport } from "./common.js?v=2.3.2";
 import { canonicalDownloadName } from "./family.js";
 export function setStatus(text,kind="neutral"){sharedStatus(dom.apiStatus,text,kind)}
 export function emptyState(title,text){dom.results.innerHTML=emptyMarkup(title,text)}

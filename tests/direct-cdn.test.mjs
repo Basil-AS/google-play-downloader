@@ -17,7 +17,7 @@ test("cookie-free Google CDN reads use direct transport; network error uses exis
  assert.equal(t.directDownloadUrl({...file,cookies:[{name:"test",value:"test"}]}),null);
  assert.equal(t.directDownloadUrl({url:"https://play.googleapis.com.evil.example/a.apk"}),null);
 });
-test("direct HTTP forbidden is not silently retried through another route",async()=>{
- let count=0;const t=transport(async()=>{count++;return new Response(null,{status:403})});
- await assert.rejects(t.fetchDownload(file),e=>e.status===403);assert.equal(count,1);
+test("direct HTTP 403 falls back to Worker /api/download",async()=>{
+ const calls=[];const t=transport(async url=>{calls.push(String(url));return calls.length===1?new Response(null,{status:403}):new Response("ok",{status:200})});
+ const res=await t.fetchDownload(file);assert.equal(res.status,200);assert.equal(calls.length,2);assert.match(calls[1],/^https:\/\/google-play-downloader\.basil-as\.workers\.dev\/api\/download/);
 });

@@ -292,9 +292,8 @@
       try{
         const r=await nativeFetch(direct,{...init,redirect:"error",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(600000),...(signal?[signal]:[])])});
         if(r.ok)return r;
-        if(r.status<500){void r.body?.cancel().catch(()=>{});const e=new Error("Google CDN HTTP "+r.status);e.status=r.status;throw e}
         void r.body?.cancel().catch(()=>{});
-      }catch(e){if(signal?.aborted||e.status&&e.status<500)throw e;}
+      }catch(e){if(signal?.aborted)throw e;}
       finally{clearTimeout(timer)}
     }
     const origins = orderedOrigins();

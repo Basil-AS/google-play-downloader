@@ -3,12 +3,12 @@ import {
   PACKAGE_RE, PACKAGE_PREFIX_RE, PACKAGE_LIKE_RE,
   normalize, extractPackage, escapeHtml,
   fileRows, selectedArchitectures, settings
-} from "./common.js?v=20261209-3";
+} from "./common.js?v=2.3.2";
 import {
   setStatus, emptyState, loadingState, showError,
   startProgress, progress, stopProgress,
   renderResults, renderSelectedApp, renderResolved
-} from "./render.js?v=20261209-3";
+} from "./render.js?v=2.3.2";
 import { canonicalDownloadName } from "./family.js";
 import { storedZipBlob, readStreamWithProgress, triggerBlobDownload, createProgressWidget } from "./family-apks.js";
 
@@ -351,26 +351,41 @@ export async function makeApks(arch, button) {
   try {
     const zipEntries = [];
     const loadedPerFile = new Array(files.length).fill(0);
+    const fetchPartBlob = async (file, index, stepLabel) => {
+      const attempt = async (forceWorker) => {
+        const response = await transport.fetchDownload(file, { forceWorker });
+        if (!response.ok) throw new Error(`${file.name}: HTTP ${response.status}`);
+        const blob = await readStreamWithProgress(response, {
+          expectedSize: Number(file.size || 0),
+          onProgress: loaded => {
+            loadedPerFile[index] = loaded;
+            const sumLoaded = loadedPerFile.reduce((a, b) => a + b, 0);
+            widget?.update({ label: stepLabel, loaded: sumLoaded, total, detail: forceWorker ? "Worker" : "Прямой CDN / Worker" });
+          }
+        });
+        const expected = String(file.sha256 || file.sha1 || "");
+        if (/^(?:[a-f0-9]{64}|[a-f0-9]{40})$/i.test(expected)) {
+          const bytes = await blob.arrayBuffer();
+          const digest = await crypto.subtle.digest(expected.length === 64 ? "SHA-256" : "SHA-1", bytes);
+          const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+          if (actual !== expected.toLowerCase()) throw new Error(`${file.name}: контрольная сумма не совпала`);
+        }
+        return blob;
+      };
+      try {
+        return await attempt(false);
+      } catch (firstErr) {
+        if (transport.getTransportMode?.() === "worker") throw firstErr;
+        loadedPerFile[index] = 0;
+        widget?.update({ label: `${stepLabel} (повтор через Worker…)`, loaded: loadedPerFile.reduce((a, b) => a + b, 0), total, detail: "Worker" });
+        return await attempt(true);
+      }
+    };
     for (let index = 0; index < files.length; index++) {
       const file = files[index];
       const stepLabel = `Загрузка ${index + 1}/${files.length}: ${file.name}`;
       progress(`${ARCH_LABELS[arch] || arch}: ${stepLabel}`);
-      const response = await transport.fetchDownload(file);
-      const blob = await readStreamWithProgress(response, {
-        expectedSize: Number(file.size || 0),
-        onProgress: loaded => {
-          loadedPerFile[index] = loaded;
-          const sumLoaded = loadedPerFile.reduce((a, b) => a + b, 0);
-          widget?.update({ label: stepLabel, loaded: sumLoaded, total });
-        }
-      });
-      const expected = String(file.sha256 || file.sha1 || "");
-      if (/^(?:[a-f0-9]{64}|[a-f0-9]{40})$/i.test(expected)) {
-        const bytes = await blob.arrayBuffer();
-        const digest = await crypto.subtle.digest(expected.length === 64 ? "SHA-256" : "SHA-1", bytes);
-        const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-        if (actual !== expected.toLowerCase()) throw new Error(`${file.name}: контрольная сумма не совпала`);
-      }
+      const blob = await fetchPartBlob(file, index, stepLabel);
       zipEntries.push({ name: file.name, blob });
     }
     zipEntries.push({
@@ -438,11 +453,22 @@ export async function makeSingleApk(arch, button) {
   widget?.start(`Загрузка APK: ${finalName}`);
   startProgress(`${ARCH_LABELS[arch] || arch}: загружаю APK напрямую в браузере…`);
   try {
-    const response = await transport.fetchDownload(file);
-    const blob = await readStreamWithProgress(response, {
-      expectedSize: Number(file.size || 0),
-      onProgress: (loaded, total) => widget?.update({ label: `Загрузка APK: ${finalName}`, loaded, total })
-    });
+    const downloadOnce = async (forceWorker) => {
+      const response = await transport.fetchDownload(file, { forceWorker });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await readStreamWithProgress(response, {
+        expectedSize: Number(file.size || 0),
+        onProgress: (loaded, total) => widget?.update({ label: `Загрузка APK: ${finalName}`, loaded, total, detail: forceWorker ? "Worker" : "Прямой CDN / Worker" })
+      });
+    };
+    let blob;
+    try {
+      blob = await downloadOnce(false);
+    } catch (firstErr) {
+      if (transport.getTransportMode?.() === "worker") throw firstErr;
+      widget?.update({ label: `Повтор через Worker: ${finalName}`, loaded: 0, total: Number(file.size || 0), detail: "Worker" });
+      blob = await downloadOnce(true);
+    }
     triggerBlobDownload(blob, finalName);
     widget?.done("APK загружен в браузере", finalName);
   } catch (error) {
