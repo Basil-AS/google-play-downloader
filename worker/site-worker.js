@@ -347,7 +347,7 @@ async function handleApi(request, env) {
   if (cors === null) return jsonError("Origin not allowed", 403);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   const url = new URL(request.url);
-  if (url.pathname === "/api/health") return jsonResponse({ ok: true, authMode: authMode(env), transportRevision: "direct-cdn-v1", resilienceVersion: "2.2.0" }, 200, cors);
+  if (url.pathname === "/api/health") return jsonResponse({ ok: true, authMode: authMode(env), transportRevision: "direct-cdn-v1", resilienceVersion: "2.2.1" }, 200, cors);
   if (url.pathname === "/api/aurora-auth" || url.pathname === "/api/auth") return handleAuth(request, cors, env);
   if (url.pathname.startsWith("/api/fdfe/")) return handleFdfe(request, url, cors);
   if (url.pathname === "/api/download") return handleDownload(request, url, cors);

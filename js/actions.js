@@ -383,6 +383,51 @@ export async function makeApks(arch, button) {
   }
 }
 
+export async function makeSingleApk(arch, button) {
+  const result = state.resolved.find(item => item.arch === arch);
+  if (!result) return;
+  const files = fileRows(result).filter(file => /\.apk$/i.test(file.name) && file.url);
+  const file = files[0];
+  if (!file) throw new Error("Google Play не отдал APK-файл для этого профиля");
+  const finalName = canonicalDownloadName({
+    packageName: result.app.package,
+    versionName: result.app.version,
+    versionCode: result.delivery.versionCode || result.app.versionCode,
+    store: "google-play",
+    arch,
+    ext: "apk"
+  });
+  if (Number(file.size || 0) > 500 * 1024 * 1024) {
+    const a = document.createElement("a");
+    a.href = transport.downloadUrl(file, finalName);
+    a.download = finalName;
+    a.rel = "noopener noreferrer";
+    a.click();
+    return;
+  }
+  button.disabled = true;
+  startProgress(`${ARCH_LABELS[arch] || arch}: загружаю APK напрямую в браузере…`);
+  try {
+    const response = await transport.fetchDownload(file);
+    if (!response.ok) throw new Error(`${file.name}: HTTP ${response.status}`);
+    const bytes = await response.arrayBuffer();
+    const head = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
+    if (head.length !== 4 || head[0] !== 80 || head[1] !== 75 || head[2] !== 3 || head[3] !== 4) {
+      throw new Error(`${file.name}: некорректный APK`);
+    }
+    const blob = new Blob([bytes], { type: "application/vnd.android.package-archive" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = finalName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+  } finally {
+    button.disabled = false;
+    stopProgress();
+  }
+}
+
 export function resetApp() {
   state.searchController?.abort();
   abortResolve();
