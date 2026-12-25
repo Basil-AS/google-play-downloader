@@ -10,6 +10,7 @@ import {
   renderResults, renderSelectedApp, renderResolved
 } from "./render.js?v=20261209-3";
 import { canonicalDownloadName } from "./family.js";
+import { storedZipBlob, readStreamWithProgress, triggerBlobDownload, createProgressWidget } from "./family-apks.js";
 
 const SEARCH_TTL_MS = 2 * 60 * 1000;
 const SEARCH_CACHE_PREFIX = `gpd:search:${String(transport?.version || "unknown")}:`;
@@ -330,7 +331,6 @@ export async function resolveSelected() {
 export async function makeApks(arch, button) {
   const result = state.resolved.find(item => item.arch === arch);
   if (!result) return;
-  if (!window.JSZip) throw new Error("JSZip не загрузился");
 
   const files = fileRows(result).filter(file => /\.apk$/i.test(file.name) && file.url);
   if (!files.length) throw new Error("Google Play не отдал APK-файлы для этого профиля");
@@ -338,36 +338,56 @@ export async function makeApks(arch, button) {
   if (total > 500 * 1024 * 1024 &&
       !window.confirm(`Для APKS браузеру нужно обработать около ${Math.round(total / 1024 / 1024)} МБ в памяти. Продолжить?`)) return;
 
+  const variantEl = button.closest(".variant");
+  let widget = variantEl?.querySelector(".family-progress")?.__widget;
+  if (!widget && variantEl) {
+    widget = createProgressWidget(variantEl.querySelector(".variant-head") || variantEl);
+    widget.element.__widget = widget;
+  }
+
   button.disabled = true;
-  startProgress(`${ARCH_LABELS[arch] || arch}: собираю APKS из оригинальных Google APK…`);
+  widget?.start(`Сборка APKS (${files.length} APK) в браузере…`);
+  startProgress(`${ARCH_LABELS[arch] || arch}: собираю APKS прямо в браузере…`);
   try {
-    const zip = new JSZip();
+    const zipEntries = [];
+    const loadedPerFile = new Array(files.length).fill(0);
     for (let index = 0; index < files.length; index++) {
       const file = files[index];
-      progress(`${ARCH_LABELS[arch] || arch}: ${index + 1}/${files.length} ${file.name}`);
+      const stepLabel = `Загрузка ${index + 1}/${files.length}: ${file.name}`;
+      progress(`${ARCH_LABELS[arch] || arch}: ${stepLabel}`);
       const response = await transport.fetchDownload(file);
-      if (!response.ok) throw new Error(`${file.name}: HTTP ${response.status}`);
-      const bytes=await response.arrayBuffer(),head=new Uint8Array(bytes,0,Math.min(4,bytes.byteLength));
-      if(head.length!==4||head[0]!==80||head[1]!==75||head[2]!==3||head[3]!==4||file.size&&bytes.byteLength!==Number(file.size))throw new Error(file.name+": неполный или некорректный APK");
-      const expected=String(file.sha256||file.sha1||"");
-      if(/^(?:[a-f0-9]{64}|[a-f0-9]{40})$/i.test(expected)){
-        const digest=await crypto.subtle.digest(expected.length===64?"SHA-256":"SHA-1",bytes);
-        const actual=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
-        if(actual!==expected.toLowerCase())throw new Error(file.name+": контрольная сумма не совпала");
+      const blob = await readStreamWithProgress(response, {
+        expectedSize: Number(file.size || 0),
+        onProgress: loaded => {
+          loadedPerFile[index] = loaded;
+          const sumLoaded = loadedPerFile.reduce((a, b) => a + b, 0);
+          widget?.update({ label: stepLabel, loaded: sumLoaded, total });
+        }
+      });
+      const expected = String(file.sha256 || file.sha1 || "");
+      if (/^(?:[a-f0-9]{64}|[a-f0-9]{40})$/i.test(expected)) {
+        const bytes = await blob.arrayBuffer();
+        const digest = await crypto.subtle.digest(expected.length === 64 ? "SHA-256" : "SHA-1", bytes);
+        const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+        if (actual !== expected.toLowerCase()) throw new Error(`${file.name}: контрольная сумма не совпала`);
       }
-      zip.file(file.name,bytes);
+      zipEntries.push({ name: file.name, blob });
     }
-    zip.file("meta.sai_v1.json", JSON.stringify({
-      label: `${result.app.title || result.app.package} ${result.app.version || ""}`.trim(),
-      version_name: result.app.version || "",
-      version_code: result.delivery.versionCode || result.app.versionCode || 0
-    }, null, 2));
+    zipEntries.push({
+      name: "meta.sai_v1.json",
+      blob: new Blob([JSON.stringify({
+        label: `${result.app.title || result.app.package} ${result.app.version || ""}`.trim(),
+        version_name: result.app.version || "",
+        version_code: result.delivery.versionCode || result.app.versionCode || 0
+      }, null, 2)], { type: "application/json" })
+    });
 
-    const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = canonicalDownloadName({
+    const archive = await storedZipBlob(zipEntries, {
+      onProgress: (done, count, name) => {
+        widget?.update({ label: `Упаковка APKS (${done}/${count}): ${name}`, percent: Math.round((done / count) * 100) });
+      }
+    });
+    const finalName = canonicalDownloadName({
       packageName: result.app.package,
       versionName: result.app.version,
       versionCode: result.delivery.versionCode || result.app.versionCode,
@@ -375,8 +395,11 @@ export async function makeApks(arch, button) {
       arch,
       ext: "apks"
     });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    triggerBlobDownload(archive, finalName);
+    widget?.done("APKS собран в браузере", finalName);
+  } catch (error) {
+    widget?.fail("Ошибка сборки APKS", error?.message || String(error));
+    throw error;
   } finally {
     button.disabled = false;
     stopProgress();
@@ -405,23 +428,26 @@ export async function makeSingleApk(arch, button) {
     a.click();
     return;
   }
+  const variantEl = button.closest(".variant");
+  let widget = variantEl?.querySelector(".family-progress")?.__widget;
+  if (!widget && variantEl) {
+    widget = createProgressWidget(variantEl.querySelector(".variant-head") || variantEl);
+    widget.element.__widget = widget;
+  }
   button.disabled = true;
+  widget?.start(`Загрузка APK: ${finalName}`);
   startProgress(`${ARCH_LABELS[arch] || arch}: загружаю APK напрямую в браузере…`);
   try {
     const response = await transport.fetchDownload(file);
-    if (!response.ok) throw new Error(`${file.name}: HTTP ${response.status}`);
-    const bytes = await response.arrayBuffer();
-    const head = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
-    if (head.length !== 4 || head[0] !== 80 || head[1] !== 75 || head[2] !== 3 || head[3] !== 4) {
-      throw new Error(`${file.name}: некорректный APK`);
-    }
-    const blob = new Blob([bytes], { type: "application/vnd.android.package-archive" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = finalName;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    const blob = await readStreamWithProgress(response, {
+      expectedSize: Number(file.size || 0),
+      onProgress: (loaded, total) => widget?.update({ label: `Загрузка APK: ${finalName}`, loaded, total })
+    });
+    triggerBlobDownload(blob, finalName);
+    widget?.done("APK загружен в браузере", finalName);
+  } catch (error) {
+    widget?.fail("Ошибка загрузки APK", error?.message || String(error));
+    throw error;
   } finally {
     button.disabled = false;
     stopProgress();
