@@ -9,6 +9,7 @@ import {
   startProgress, progress, stopProgress,
   renderResults, renderSelectedApp, renderResolved
 } from "./render.js?v=20261209-3";
+import { canonicalDownloadName } from "./family.js";
 
 const SEARCH_TTL_MS = 2 * 60 * 1000;
 const SEARCH_CACHE_PREFIX = `gpd:search:${String(transport?.version || "unknown")}:`;
@@ -366,7 +367,14 @@ export async function makeApks(arch, button) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${result.app.package}-${result.delivery.versionCode || result.app.versionCode || "latest"}-${arch}.apks`;
+    link.download = canonicalDownloadName({
+      packageName: result.app.package,
+      versionName: result.app.version,
+      versionCode: result.delivery.versionCode || result.app.versionCode,
+      store: "google-play",
+      arch,
+      ext: "apks"
+    });
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 15000);
   } finally {

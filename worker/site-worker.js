@@ -236,14 +236,28 @@ async function handleFdfe(request, url, cors) {
   const headers = forwardedHeaders(request);
   if (!headers.get("Accept")) headers.set("Accept", "application/x-protobuf");
   const body = request.method === "POST" ? await request.arrayBuffer() : undefined;
-  const maxAttempts = suffix === "/fdfe/delivery" ? 3 : 1;
+  const maxAttempts = suffix === "/fdfe/delivery" ? 3 : (request.method === "GET" ? 2 : 1);
   let upstream;
   let searchFlow = "";
   try {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      upstream = await fetch(target.toString(), { method: request.method, headers, body, redirect: "follow" });
-      if (upstream.status !== 429 || attempt === maxAttempts - 1) break;
-      await sleep(retryDelayMs(upstream.headers, DELIVERY_BACKOFF_MS[attempt] || 3000));
+      try {
+        upstream = await fetch(target.toString(), { method: request.method, headers, body, redirect: "follow", signal: AbortSignal.timeout(20000) });
+      } catch (err) {
+        if (attempt === maxAttempts - 1) throw err;
+        await sleep(350 * (attempt + 1));
+        continue;
+      }
+      if (upstream.status === 429 && suffix === "/fdfe/delivery" && attempt < maxAttempts - 1) {
+        await sleep(retryDelayMs(upstream.headers, DELIVERY_BACKOFF_MS[attempt] || 3000));
+        continue;
+      }
+      if ([502, 503, 504].includes(upstream.status) && request.method === "GET" && attempt < maxAttempts - 1) {
+        void upstream.body?.cancel().catch(() => {});
+        await sleep(350 * (attempt + 1));
+        continue;
+      }
+      break;
     }
 
     if (suffix === "/fdfe/search" && request.method === "GET") {
@@ -333,7 +347,7 @@ async function handleApi(request, env) {
   if (cors === null) return jsonError("Origin not allowed", 403);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   const url = new URL(request.url);
-  if (url.pathname === "/api/health") return jsonResponse({ ok: true, authMode: authMode(env), transportRevision: "direct-cdn-v1" }, 200, cors);
+  if (url.pathname === "/api/health") return jsonResponse({ ok: true, authMode: authMode(env), transportRevision: "direct-cdn-v1", resilienceVersion: "2.2.0" }, 200, cors);
   if (url.pathname === "/api/aurora-auth" || url.pathname === "/api/auth") return handleAuth(request, cors, env);
   if (url.pathname.startsWith("/api/fdfe/")) return handleFdfe(request, url, cors);
   if (url.pathname === "/api/download") return handleDownload(request, url, cors);

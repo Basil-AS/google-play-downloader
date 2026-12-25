@@ -41,28 +41,51 @@ async function anonymousAuth(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "POST") return jsonError("Method not allowed", 405, cors);
 
-  let target;
-  try { target = new URL(String(env.PLAY_DISPENSER_URL || "https://auroraoss.com/api/auth")); }
-  catch { return jsonError("Anonymous Play dispenser URL is invalid", 500, cors); }
-  if (target.protocol !== "https:") return jsonError("Anonymous Play dispenser must use HTTPS", 500, cors);
+  const rawTargets = [
+    ...String(env.PLAY_DISPENSER_URLS || "").split(/[\s,;]+/),
+    String(env.PLAY_DISPENSER_URL || "https://auroraoss.com/api/auth")
+  ].map(s => s.trim()).filter(Boolean);
+  const targets = [];
+  for (const raw of rawTargets) {
+    let parsed;
+    try { parsed = new URL(raw); }
+    catch {
+      if (rawTargets.length === 1) return jsonError("Anonymous Play dispenser URL is invalid", 500, cors);
+      continue;
+    }
+    if (parsed.protocol !== "https:") {
+      if (rawTargets.length === 1) return jsonError("Anonymous Play dispenser must use HTTPS", 500, cors);
+      continue;
+    }
+    if (!targets.some(t => t.href === parsed.href)) targets.push(parsed);
+  }
+  if (!targets.length) return jsonError("Anonymous Play dispenser URL is invalid", 500, cors);
 
   const headers = new Headers({
     Accept: "application/json",
     "User-Agent": "com.aurora.store",
     "Content-Type": request.headers.get("Content-Type") || "application/json"
   });
+  const payload = await request.arrayBuffer();
 
-  let upstream;
-  try {
-    upstream = await fetch(target.toString(), {
-      method: "POST",
-      headers,
-      body: await request.arrayBuffer(),
-      redirect: "follow"
-    });
-  } catch {
-    return jsonError("Anonymous Play dispenser unavailable", 502, cors);
+  let upstream = null;
+  for (let i = 0; i < targets.length; i++) {
+    try {
+      const candidate = await fetch(targets[i].toString(), {
+        method: "POST",
+        headers,
+        body: payload,
+        redirect: "follow",
+        signal: AbortSignal.timeout(10000)
+      });
+      upstream = candidate;
+      if (candidate.ok || (candidate.status < 500 && candidate.status !== 429) || i === targets.length - 1) break;
+      void candidate.body?.cancel().catch(() => {});
+    } catch {
+      if (i === targets.length - 1 && !upstream) return jsonError("Anonymous Play dispenser unavailable", 502, cors);
+    }
   }
+  if (!upstream) return jsonError("Anonymous Play dispenser unavailable", 502, cors);
 
   const responseHeaders = new Headers({
     "Content-Type": upstream.headers.get("Content-Type") || "application/json; charset=utf-8",

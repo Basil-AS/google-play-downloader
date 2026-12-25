@@ -33,6 +33,91 @@
   }
   clearCachesForVersion();
 
+  const RETRYABLE_HTTP = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526]);
+  const circuitState = new Map();
+  let memoryMode = null;
+  let memoryFallbacks = null;
+  let lastActiveOrigin = null;
+
+  function normalizeOrigin(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return null;
+    try {
+      const u = new URL(raw);
+      const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+      if ((u.protocol !== "https:" && !(u.protocol === "http:" && local)) || u.username || u.password) return null;
+      return u.origin;
+    } catch { return null; }
+  }
+  function parseOriginList(value) {
+    const items = Array.isArray(value) ? value : String(value || "").split(/[\s,;]+/);
+    const out = [];
+    for (const item of items) {
+      const origin = normalizeOrigin(item);
+      if (origin && !out.includes(origin)) out.push(origin);
+    }
+    return out;
+  }
+  function getTransportMode() {
+    if (memoryMode) return memoryMode;
+    try {
+      const stored = localStorage.getItem("apk-family:google-play:mode") || "";
+      if (["auto", "direct", "worker", "fallback"].includes(stored)) return stored;
+    } catch {}
+    return "auto";
+  }
+  function setTransportMode(next) {
+    if (!["auto", "direct", "worker", "fallback"].includes(next)) throw new Error("Unknown transport mode");
+    memoryMode = next;
+    try { localStorage.setItem("apk-family:google-play:mode", next); } catch {}
+    circuitState.clear();
+    return next;
+  }
+  function getFallbackOrigins() {
+    const list = [];
+    if (memoryFallbacks) list.push(...memoryFallbacks);
+    else {
+      try { list.push(...parseOriginList(localStorage.getItem("apk-family:google-play:fallbacks") || "")); } catch {}
+    }
+    try {
+      const urlParam = new URLSearchParams(location?.search || "").get("worker");
+      if (urlParam) list.unshift(...parseOriginList(urlParam));
+    } catch {}
+    if (Array.isArray(window.PLAY_FALLBACK_WORKERS)) list.push(...parseOriginList(window.PLAY_FALLBACK_WORKERS));
+    return parseOriginList(list);
+  }
+  function setFallbackOrigins(value) {
+    const parsed = parseOriginList(value);
+    memoryFallbacks = parsed;
+    try {
+      if (parsed.length) localStorage.setItem("apk-family:google-play:fallbacks", parsed.join("\n"));
+      else localStorage.removeItem("apk-family:google-play:fallbacks");
+    } catch {}
+    circuitState.clear();
+    return parsed;
+  }
+  function isCircuitOpen(origin) {
+    const entry = circuitState.get(origin);
+    return Boolean(entry && entry.until > Date.now());
+  }
+  function markOriginSuccess(origin) {
+    circuitState.delete(origin);
+    lastActiveOrigin = origin;
+  }
+  function markOriginFailure(origin) {
+    const prev = circuitState.get(origin);
+    const failures = (prev?.failures || 0) + 1;
+    const delay = Math.min(60000, 15000 * (2 ** Math.min(failures - 1, 2)));
+    circuitState.set(origin, { failures, until: Date.now() + delay });
+  }
+  function orderedOrigins() {
+    const baseOrigin = hostname().endsWith(".workers.dev") ? location.origin : WORKER_ORIGIN;
+    const fallbacks = getFallbackOrigins();
+    const raw = getTransportMode() === "fallback" ? [...fallbacks, baseOrigin] : [baseOrigin, ...fallbacks];
+    const unique = parseOriginList(raw);
+    return [...unique.filter(o => !isCircuitOpen(o)), ...unique.filter(o => isCircuitOpen(o))];
+  }
+
   function hostname() { return String(location?.hostname || ""); }
   function mode() {
     const host = hostname();
@@ -41,8 +126,12 @@
     if (host === "localhost" || host === "127.0.0.1") return "local-via-cloudflare";
     return "external-cloudflare";
   }
-  function apiOrigin() { return hostname().endsWith(".workers.dev") ? location.origin : WORKER_ORIGIN; }
-  function apiUrl(path) { return `${apiOrigin()}${path}`; }
+  function apiOrigin() {
+    const origins = orderedOrigins();
+    if (lastActiveOrigin && origins.includes(lastActiveOrigin) && !isCircuitOpen(lastActiveOrigin)) return lastActiveOrigin;
+    return origins[0] || (hostname().endsWith(".workers.dev") ? location.origin : WORKER_ORIGIN);
+  }
+  function apiUrl(path, origin = apiOrigin()) { return `${origin}${path}`; }
 
   function utf8ToB64(value) {
     const bytes = new TextEncoder().encode(String(value));
@@ -106,10 +195,34 @@
     );
   }
 
-  function workerFetch(path, init = {}) {
+  async function workerFetch(path, init = {}) {
     const headers = new Headers(init.headers || {});
     if (profileOptions.country) headers.set("X-Play-Country", profileOptions.country);
-    return nativeFetch(apiUrl(path), { ...init, headers, cache: "no-store", referrerPolicy: "no-referrer" });
+    const origins = orderedOrigins();
+    let lastError = null;
+    for (let i = 0; i < origins.length; i++) {
+      const origin = origins[i];
+      init.signal?.throwIfAborted?.();
+      const timeout = AbortSignal.timeout(30000);
+      const signal = init.signal && typeof AbortSignal.any === "function" ? AbortSignal.any([init.signal, timeout]) : (init.signal || timeout);
+      try {
+        const response = await nativeFetch(apiUrl(path, origin), { ...init, headers, signal, cache: "no-store", referrerPolicy: "no-referrer" });
+        if (RETRYABLE_HTTP.has(response.status) && i < origins.length - 1) {
+          markOriginFailure(origin);
+          void response.body?.cancel?.().catch(() => {});
+          continue;
+        }
+        if (response.ok || response.status < 500) markOriginSuccess(origin);
+        else markOriginFailure(origin);
+        return response;
+      } catch (error) {
+        if (init.signal?.aborted) throw error;
+        markOriginFailure(origin);
+        lastError = error;
+        if (i === origins.length - 1) throw error;
+      }
+    }
+    throw lastError || new Error("Google Play Worker unavailable");
   }
 
   async function authFetch(body, init = {}) {
@@ -171,7 +284,8 @@
     }catch{return null;}
   }
   async function fetchDownload(file,{signal,forceWorker=false}={}) {
-    const direct=forceWorker?null:directDownloadUrl(file);
+    const useWorkerOnly = forceWorker || getTransportMode() === "worker";
+    const direct=useWorkerOnly?null:directDownloadUrl(file);
     const init={cache:"no-store",referrerPolicy:"no-referrer",credentials:"omit"};
     if(direct){
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
@@ -183,7 +297,29 @@
       }catch(e){if(signal?.aborted||e.status&&e.status<500)throw e;}
       finally{clearTimeout(timer)}
     }
-    return nativeFetch(downloadUrl(file,file.name),{...init,signal:AbortSignal.any([AbortSignal.timeout(600000),...(signal?[signal]:[])])});
+    const origins = orderedOrigins();
+    const params = new URLSearchParams({ url: file.url, h: encodeHeaders(downloadHeaders(file)) });
+    if (file.name) params.set("name", file.name);
+    let lastError = null;
+    for (let i = 0; i < origins.length; i++) {
+      const origin = origins[i];
+      try {
+        const r = await nativeFetch(`${origin}/api/download?${params}`, { ...init, signal: AbortSignal.any([AbortSignal.timeout(600000), ...(signal ? [signal] : [])]) });
+        if (RETRYABLE_HTTP.has(r.status) && i < origins.length - 1) {
+          markOriginFailure(origin);
+          void r.body?.cancel().catch(() => {});
+          continue;
+        }
+        if (r.ok) markOriginSuccess(origin);
+        return r;
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        markOriginFailure(origin);
+        lastError = e;
+        if (i === origins.length - 1) throw e;
+      }
+    }
+    throw lastError || new Error("Google Play download unavailable");
   }
   function profileSignature(value) {
     return `${value.country}|${value.locale}|${value.density}`;
@@ -204,21 +340,73 @@
     return changed;
   }
 
-  async function health() {
-    try {
-      const response = await nativeFetch(apiUrl("/api/health"), { cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) });
-      if (!response.ok) return { ok: false, status: response.status, authMode: "unknown" };
-      return await response.json();
-    } catch (error) {
-      return { ok: false, authMode: "unreachable", error: error?.message || String(error) };
-    }
+  async function probeOrigins() {
+    const origins = orderedOrigins();
+    return Promise.all(origins.map(async origin => {
+      const started = Date.now();
+      try {
+        const response = await nativeFetch(apiUrl("/api/health", origin), { cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) });
+        const latencyMs = Date.now() - started;
+        let data = null;
+        try { data = await response.json(); } catch {}
+        const ok = Boolean(response.ok && data?.ok === true);
+        if (ok) markOriginSuccess(origin);
+        else if (RETRYABLE_HTTP.has(response.status)) markOriginFailure(origin);
+        return { origin, ok, status: response.status, latencyMs, data };
+      } catch (error) {
+        markOriginFailure(origin);
+        return { origin, ok: false, status: 0, latencyMs: Date.now() - started, error: error?.message || String(error) };
+      }
+    }));
   }
 
+  async function health() {
+    const origins = orderedOrigins();
+    let last = { ok: false, authMode: "unreachable" };
+    for (const origin of origins) {
+      try {
+        const response = await nativeFetch(apiUrl("/api/health", origin), { cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) });
+        if (!response.ok) {
+          markOriginFailure(origin);
+          last = { ok: false, status: response.status, authMode: "unknown" };
+          continue;
+        }
+        const data = await response.json();
+        if (data?.ok) {
+          markOriginSuccess(origin);
+          return { ...data, activeOrigin: origin, fallbackCount: getFallbackOrigins().length };
+        }
+        last = data || last;
+      } catch (error) {
+        markOriginFailure(origin);
+        last = { ok: false, authMode: "unreachable", error: error?.message || String(error) };
+      }
+    }
+    return last;
+  }
+
+  const familyControl = Object.freeze({
+    getMode: getTransportMode,
+    setMode: setTransportMode,
+    getFallbacks: getFallbackOrigins,
+    setFallbacks: setFallbackOrigins,
+    orderedWorkerOrigins: orderedOrigins,
+    activeOrigin: apiOrigin,
+    probeOrigins,
+    reset: () => { circuitState.clear(); lastActiveOrigin = null; }
+  });
+
   window.fetch = patchedFetch;
+  window.ApkFamilyTransport = familyControl;
   window.PlayTransport = Object.freeze({
     version: VERSION,
     workerOrigin: WORKER_ORIGIN,
     getMode: mode,
+    getTransportMode,
+    setTransportMode,
+    getFallbackOrigins,
+    setFallbackOrigins,
+    probeOrigins,
     getApiOrigin: apiOrigin,
     isConfigured: () => Boolean(apiOrigin()),
     authUrl: () => apiUrl("/api/auth"),
