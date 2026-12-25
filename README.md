@@ -162,27 +162,37 @@ DF-DFERH-01 — отказ Google Play, а не доказательство н�
 The three repositories share `js/family.js`, `tests/family.test.mjs` and `scripts/check-family.mjs`. Keep them byte-identical; coordinate changes in all three PRs. Run `npm run check:family` with sibling checkouts or `npm run check:family -- --remote` after all PRs merge. RuStore main is the canonical shared source. Store-specific APIs and existing deployments remain independent. [Target API contract and rollout](https://github.com/Basil-AS/appgallery-downloader/blob/master/docs/store-family.md).
 
 
-## Downloader Family 2.0 — API и пакетная загрузка
+## Downloader Family 2.2 — API, отказоустойчивость и пакетная загрузка
 
-В веб-интерфейсе нажмите **API и скрипты**. Вкладка API содержит реальные маршруты этого магазина, примеры curl и ограничения протокола. Вкладка «Пакетная загрузка» даёт самостоятельный файл [download_googleplay.mjs](https://basil-as.github.io/google-play-downloader/download_googleplay.mjs) с общим CLI для всех трёх магазинов.
+В веб-интерфейсе нажмите **API и скрипты**:
+- **API** — актуальные маршруты (`/api/health`, `/api/auth`, `/api/auth?mode=anonymous`, `/api/fdfe/*`, `/api/download`) и примеры `curl`.
+- **Пакетная загрузка** — автономный скрипт [download_googleplay.mjs](https://basil-as.github.io/google-play-downloader/download_googleplay.mjs) (`download.mjs` сохранён как совместимый алиас).
+- **Транспорт и резерв** — выбор режима отказоустойчивости (`auto`, `worker`, `fallback`, `direct`), добавление резервных Cloudflare Worker-зеркал (также через `?worker=https://mirror.example.workers.dev`), живая диагностика узлов и сброс адаптивного Circuit Breaker (`15s → 30s → 60s`).
 
-Требуется только Node.js 22+ (Windows, macOS, Linux). `zip`, `unzip`, Git Bash, WSL и npm-пакеты не нужны. APK проверяются потоково (ZIP/ZIP64, CRC32 и AndroidManifest.xml); APKS собирается средствами Node.js без изменения APK. Файл Google Play включает собственный проверенный браузерный протокол проекта, а не обращается к произвольному стороннему прокси.
+В карточке выдачи главная кнопка сразу сохраняет единый финальный файл `<package>-<versionName>-<versionCode>-google-play-<arch>.apk` или `.apks`, а в раскрываемом меню **«Сырые ссылки и данные магазина»** доступны отдельные файлы (Worker + прямой Google CDN), страница Google Play и JSON-метаданные. На стороне Worker поддерживается цепочка резервных анонимных диспенсеров (`PLAY_DISPENSER_URLS`) и транзиентные ретраи FDFE.
+
+Требуется только Node.js 22+ (Windows, macOS, Linux). `zip`, `unzip`, Git Bash, WSL и npm-пакеты не нужны. APK проверяются потоково (ZIP/ZIP64, CRC32 и AndroidManifest.xml); APKS собирается средствами Node.js без изменения исходных байтов.
 
 ```bash
-node download_googleplay.mjs org.mozilla.firefox
+node download_googleplay.mjs org.mozilla.firefox --arch arm64
 node download_googleplay.mjs --file packages.txt
 node download_googleplay.mjs --failed
-node download_googleplay.mjs search "example"
+node download_googleplay.mjs search "Firefox"
 node download_googleplay.mjs details org.mozilla.firefox
-node download_googleplay.mjs resolve org.mozilla.firefox
+node download_googleplay.mjs resolve org.mozilla.firefox --arch arm64
+node download_googleplay.mjs health
+node download_googleplay.mjs org.mozilla.firefox --fallback-worker https://mirror.example.workers.dev
 node download_googleplay.mjs --help
 ```
 
-Список: по одному package name на строку или через пробел, запятую, точку с запятой; комментарии начинаются с `#`. По умолчанию готовые файлы сохраняются в текущий рабочий каталог: `<package>-<version>-<versionCode>-<store>[-profile].apk` или `.apks`. `--output DIR` меняет каталог. Split APK упаковываются в один APKS без изменения исходных байтов; отдельные части и служебные файлы после успеха удаляются. Обязательные OBB сохраняются отдельно. `--keep-files` оставляет отдельные APK и `delivery.json` в каталоге `.parts` для анализа. `failed-<store>.txt` остаётся только при ошибках или прерывании. При наличии подтверждённых upstream-хешей готовый файл можно переиспользовать; иначе он скачивается заново. Старые каталоги не удаляются автоматически. Команда `resolve` возвращает временные ссылки: не публикуйте их.
+| Параметр CLI | Назначение |
+| --- | --- |
+| `--transport MODE` | `auto` (direct CDN + Worker failover), `worker` (только Worker + зеркала), `fallback` (зеркала первыми) |
+| `--worker URL` | Переопределить основной Worker origin (HTTPS или `localhost`) |
+| `--fallback-worker URL` | Резервные Worker-зеркала (повторяемый или через запятую; также `APK_FAMILY_FALLBACK_WORKERS`) |
+| `--arch PROFILE` | Профиль устройства: `arm64`, `armv7`, `x86_64`, `x86`, `tv` |
+| `--country CC` | Код региона: `RU`, `DE`, `US`, `GB`, `IN` (по умолчанию авто) |
+| `--locale` / `--density` | Локаль (`ru-RU`) и плотность экрана (DPI) |
+| `health` | Диагностика доступности и задержки основного и резервных узлов в JSON |
 
-Для Google Play доступны `--arch arm64|armv7|x86_64|x86|tv`, `--country RU|DE|US|GB|IN`, `--locale` и `--density`. Ограничения аккаунта или storefront могут сохраняться.
-
-Сборка standalone CLI: `node scripts/build-cli.mjs`, контроль актуальности: `node scripts/build-cli.mjs --check`. Общая оболочка и ядро CLI синхронизируются побайтово через `npm run check:family -- --remote`. Browser and CLI regression проверяет desktop/mobile, UI, скачивание скрипта, реальный API и APK. Полную загрузку можно запустить вручную с параметром full.
-
-
-Старый `download.mjs` сохранён как идентичный совместимый алиас.
+Сборка standalone CLI: `node scripts/build-cli.mjs`, контроль актуальности: `node scripts/build-cli.mjs --check`. Общие модули синхронизируются побайтово через `npm run check:family -- --remote`.
