@@ -16,10 +16,10 @@
   <link rel="dns-prefetch" href="//google-play-downloader.basil-as.workers.dev">
   <link rel="dns-prefetch" href="//android.clients.google.com">
   <link rel="dns-prefetch" href="//play-fe.googleapis.com">
-  <link rel="stylesheet" href="css/base.css?v=2.4.1">
-  <link rel="stylesheet" href="css/components.css?v=2.4.1">
+  <link rel="stylesheet" href="css/base.css?v=2.5.0">
+  <link rel="stylesheet" href="css/components.css?v=2.5.0">
   <title>Google Play APK Downloader — APK и APKS</title>
-  <link rel="stylesheet" href="css/family.css?v=2.4.1">
+  <link rel="stylesheet" href="css/family.css?v=2.5.0">
 </head>
 <body>
   <header class="family-header"><div class="family-bar"><div class="family-brand"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>APK Downloader</span></div><nav class="family-stores" aria-label="Магазины"><a href="https://basil-as.github.io/rustore-downloader/" data-base="https://basil-as.github.io/rustore-downloader/">RuStore</a><a href="https://basil-as.github.io/google-play-downloader/" data-base="https://basil-as.github.io/google-play-downloader/" aria-current="page">Google Play</a><a href="https://basil-as.github.io/appgallery-downloader/" data-base="https://basil-as.github.io/appgallery-downloader/">AppGallery</a></nav><div class="family-tools"><button id="familyToolsButton" class="family-btn" type="button">API и скрипты</button><button id="familyTheme" class="family-theme" type="button" aria-label="Переключить тему">☾</button></div></div></header>
@@ -53,7 +53,7 @@
           <div class="mini-actions"><button id="selectAllArch" type="button" class="text-button">Выбрать всё</button><button id="onlyArm64" type="button" class="text-button">Только ARM64</button></div>
         </fieldset>
         <fieldset><legend>Регион и конфигурация</legend>
-          <label class="select-row"><span><span class="field-title"><b>Density</b><button type="button" class="help-tip" aria-label="Справка о Density" data-help="Density — логическая плотность экрана в dpi, а не разрешение. Google Play использует её для выбора config density split. Auto оставляет 420 dpi из Pixel 9a profile. Стандартные buckets: 160 mdpi, 240 hdpi, 320 xhdpi, 480 xxhdpi, 640 xxxhdpi; также встречаются 213 tvdpi и промежуточные 360/400/420/440/560. Если знаете density устройства — задайте точное значение.">?</button></span><small>Выбор density config split; Auto = профиль 420 dpi</small></span><select id="density"><option value="">Auto · Pixel profile 420</option><option value="640">xxxhdpi · 640</option><option value="560">560 dpi</option><option value="480">xxhdpi · 480</option><option value="440">440 dpi</option><option value="420">420 dpi · Pixel profile</option><option value="400">400 dpi</option><option value="360">360 dpi</option><option value="320">xhdpi · 320</option><option value="240">hdpi · 240</option><option value="213">tvdpi · 213</option><option value="160">mdpi · 160</option><option value="120">ldpi · 120</option></select></label>
+          <label class="select-row"><span><span class="field-title"><b>Density</b><button type="button" class="help-tip" aria-label="Справка о Density" data-help="Density — логическая плотность экрана в dpi, а не разрешение. Google Play использует её для выбора config density split. Auto оставляет 420 dpi из Pixel 9a profile. Стандартные buckets: 160 mdpi, 240 hdpi, 320 xhdpi, 480 xxhdpi, 640 xxxhdpi; также встречаются 213 tvdpi и промежуточные 360/400/420/440/560. Если знаете density устройства — задайте точное значение.">?</button></span><small>Выбор density config split; Auto = профиль 420 dpi</small></span><select id="density" aria-label="Плотность экрана (DPI)"><option value="">Auto · Pixel profile 420</option><option value="640">xxxhdpi · 640</option><option value="560">560 dpi</option><option value="480">xxhdpi · 480</option><option value="440">440 dpi</option><option value="420">420 dpi · Pixel profile</option><option value="400">400 dpi</option><option value="360">360 dpi</option><option value="320">xhdpi · 320</option><option value="240">hdpi · 240</option><option value="213">tvdpi · 213</option><option value="160">mdpi · 160</option><option value="120">ldpi · 120</option></select></label>
           <label class="switch-row"><input id="freshAuth" type="checkbox"><span><span class="field-title"><b>Обновить сессию</b><button type="button" class="help-tip" aria-label="Справка об auth cache" data-help="Принудительно игнорирует локальный 45-минутный auth cache и создаёт свежий Play auth bundle. Это увеличивает число запросов к Google; включайте только при проблемах с токеном, регионом или staged rollout.">?</button></span><small>Обычно оставляйте выключенным.</small></span></label>
         </fieldset>
       </div>
@@ -67,9 +67,9 @@
 
   <footer class="site-footer"><p>Неофициальный загрузчик Google Play · MIT</p><nav aria-label="Проект"><a href="https://github.com/Basil-AS/google-play-downloader">GitHub</a><a href="https://github.com/Basil-AS/google-play-downloader/issues">Сообщить о проблеме</a><a href="https://github.com/Basil-AS/google-play-downloader/blob/master/LICENSE">Лицензия</a></nav></footer>
 
-  <script src="api-patch.js?v=2.4.1"></script>
-  <script src="js/play-client.js?v=2.4.1"></script>
-  <script type="module" src="js/main.js?v=2.4.1"></script>
-  <script type="module" src="js/family-ui.js?v=2.4.1"></script>
+  <script src="api-patch.js?v=2.5.0"></script>
+  <script src="js/play-client.js?v=2.5.0"></script>
+  <script type="module" src="js/main.js?v=2.5.0"></script>
+  <script type="module" src="js/family-ui.js?v=2.5.0"></script>
 </body>
 </html>

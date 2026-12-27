@@ -3,12 +3,12 @@ import {
   PACKAGE_RE, PACKAGE_PREFIX_RE, PACKAGE_LIKE_RE,
   normalize, extractPackage, escapeHtml,
   fileRows, selectedArchitectures, settings
-} from "./common.js?v=2.4.1";
+} from "./common.js?v=2.5.0";
 import {
   setStatus, emptyState, loadingState, showError,
   startProgress, progress, stopProgress,
   renderResults, renderSelectedApp, renderResolved
-} from "./render.js?v=2.4.1";
+} from "./render.js?v=2.5.0";
 import { canonicalDownloadName } from "./family.js";
 import { storedZipBlob, readStreamWithProgress, triggerBlobDownload, createProgressWidget } from "./family-apks.js";
 
