@@ -284,41 +284,72 @@
     }catch{return null;}
   }
   async function fetchDownload(file,{signal,forceWorker=false}={}) {
-    const useWorkerOnly = forceWorker || getTransportMode() === "worker";
-    const direct=useWorkerOnly?null:directDownloadUrl(file);
-    const init={cache:"no-store",referrerPolicy:"no-referrer",credentials:"omit"};
-    if(direct){
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-      try{
-        const r=await nativeFetch(direct,{...init,redirect:"error",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(600000),...(signal?[signal]:[])])});
-        if(r.ok)return r;
-        void r.body?.cancel().catch(()=>{});
-      }catch(e){if(signal?.aborted)throw e;}
-      finally{clearTimeout(timer)}
-    }
-    const origins = orderedOrigins();
-    const params = new URLSearchParams({ url: file.url, h: encodeHeaders(downloadHeaders(file)) });
-    if (file.name) params.set("name", file.name);
-    let lastError = null;
-    for (let i = 0; i < origins.length; i++) {
-      const origin = origins[i];
+    const modePref = getTransportMode();
+    const direct = (!forceWorker && modePref !== "worker") ? directDownloadUrl(file) : null;
+    const init = { cache: "no-store", referrerPolicy: "no-referrer", credentials: "omit" };
+    const tryDirect = async () => {
+      if (!direct) return null;
+      const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 4500);
       try {
-        const r = await nativeFetch(`${origin}/api/download?${params}`, { ...init, signal: AbortSignal.any([AbortSignal.timeout(600000), ...(signal ? [signal] : [])]) });
-        if (RETRYABLE_HTTP.has(r.status) && i < origins.length - 1) {
+        const r = await nativeFetch(direct, { ...init, redirect: "error", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(600000), ...(signal ? [signal] : [])]) });
+        if (r.ok) return r;
+        void r.body?.cancel().catch(() => {});
+      } catch (e) { if (signal?.aborted) throw e; }
+      finally { clearTimeout(timer); }
+      return null;
+    };
+    const tryWorkers = async () => {
+      const origins = orderedOrigins();
+      const params = new URLSearchParams({ url: file.url, h: encodeHeaders(downloadHeaders(file)) });
+      if (file.name) params.set("name", file.name);
+      let lastError = null;
+      for (let i = 0; i < origins.length; i++) {
+        const origin = origins[i];
+        try {
+          const r = await nativeFetch(`${origin}/api/download?${params}`, { ...init, signal: AbortSignal.any([AbortSignal.timeout(600000), ...(signal ? [signal] : [])]) });
+          if (RETRYABLE_HTTP.has(r.status) && i < origins.length - 1) {
+            markOriginFailure(origin);
+            void r.body?.cancel().catch(() => {});
+            continue;
+          }
+          if (r.ok) { markOriginSuccess(origin); return r; }
+          if (i < origins.length - 1) { void r.body?.cancel().catch(() => {}); continue; }
+          return r;
+        } catch (e) {
+          if (signal?.aborted) throw e;
           markOriginFailure(origin);
-          void r.body?.cancel().catch(() => {});
-          continue;
+          lastError = e;
         }
-        if (r.ok) markOriginSuccess(origin);
-        return r;
-      } catch (e) {
-        if (signal?.aborted) throw e;
-        markOriginFailure(origin);
-        lastError = e;
-        if (i === origins.length - 1) throw e;
       }
+      if (lastError) throw lastError;
+      return null;
+    };
+
+    if (!forceWorker && modePref === "direct") {
+      // Browser-first with automatic fallback to Worker if direct CDN fails
+      const directRes = await tryDirect();
+      if (directRes) return directRes;
+      const workerRes = await tryWorkers();
+      if (workerRes) return workerRes;
+      throw new Error("Google Play download unavailable");
     }
-    throw lastError || new Error("Google Play download unavailable");
+
+    // Worker-first (auto / worker / fallback) with automatic fallback to direct CDN if all Workers fail
+    let workerError = null;
+    try {
+      const workerRes = await tryWorkers();
+      if (workerRes && workerRes.ok) return workerRes;
+      if (workerRes && !direct) return workerRes;
+      if (workerRes) void workerRes.body?.cancel().catch(() => {});
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      workerError = e;
+    }
+    if (direct) {
+      const directRes = await tryDirect();
+      if (directRes) return directRes;
+    }
+    throw workerError || new Error("Google Play download unavailable");
   }
   function profileSignature(value) {
     return `${value.country}|${value.locale}|${value.density}`;
