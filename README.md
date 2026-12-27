@@ -1,6 +1,12 @@
 # Google Play APK Downloader
 
-Неофициальный open-source веб-инструмент для поиска приложений в **Google Play** и получения корректного результата для выбранного Android device profile: одного оригинального APK при монолитной delivery либо локально собранного `.apks` из оригинальных split APK. OBB и другие не-APK extras отображаются отдельно.
+[![Release](https://img.shields.io/github/v/release/Basil-AS/google-play-downloader?style=flat-square)](https://github.com/Basil-AS/google-play-downloader/releases/latest)
+[![Verify web app](https://github.com/Basil-AS/google-play-downloader/actions/workflows/verify.yml/badge.svg)](https://github.com/Basil-AS/google-play-downloader/actions/workflows/verify.yml)
+[![Browser & CLI](https://github.com/Basil-AS/google-play-downloader/actions/workflows/ui-smoke.yml/badge.svg)](https://github.com/Basil-AS/google-play-downloader/actions/workflows/ui-smoke.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](./LICENSE)
+[![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&logo=node.js&logoColor=white)](./download_googleplay.mjs)
+
+Неофициальный open-source веб-инструмент для поиска приложений в **Google Play** и получения корректного результата для выбранного Android device profile: одного оригинального APK при монолитной delivery либо локально собранного `.apks` из оригинальных split APK прямо в браузере (без внешних CDN). OBB и другие не-APK extras отображаются отдельно.
 
 **Основной frontend:** https://basil-as.github.io/google-play-downloader/
 
