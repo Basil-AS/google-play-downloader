@@ -46,3 +46,36 @@ test("anonymous auth mode rejects foreign browser origins", async () => {
   const response = await worker.fetch(request, {}, {});
   assert.equal(response.status, 403);
 });
+
+test("allows Chrome and Firefox browser extension origins across worker routes", async () => {
+  const nativeFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ authToken: "anon-token", gsfId: "abc123" }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" }
+  });
+  try {
+    for (const extOrigin of [
+      "chrome-extension://meeidfhagnjhdnbpikinacccpdmdogop",
+      "moz-extension://12345678-1234-4123-8123-123456789abc"
+    ]) {
+      const healthReq = new Request("https://google-play-downloader.example/api/health", {
+        method: "GET",
+        headers: { Origin: extOrigin }
+      });
+      const healthRes = await worker.fetch(healthReq, {}, {});
+      assert.equal(healthRes.status, 200);
+      assert.equal(healthRes.headers.get("Access-Control-Allow-Origin"), extOrigin);
+
+      const authReq = new Request("https://google-play-downloader.example/api/auth?mode=anonymous", {
+        method: "POST",
+        headers: { Origin: extOrigin, "Content-Type": "application/json" },
+        body: "{}"
+      });
+      const authRes = await worker.fetch(authReq, {}, {});
+      assert.equal(authRes.status, 200);
+      assert.equal(authRes.headers.get("Access-Control-Allow-Origin"), extOrigin);
+    }
+  } finally {
+    globalThis.fetch = nativeFetch;
+  }
+});

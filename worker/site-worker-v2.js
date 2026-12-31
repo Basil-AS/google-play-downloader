@@ -6,16 +6,18 @@ const ALLOWED_CORS_ORIGINS = new Set([
   "http://127.0.0.1:8000", "http://127.0.0.1:8080"
 ]);
 
+const EXTENSION_ORIGIN_RE = /^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|safari-web-extension:\/\/[0-9a-f-]{36})$/i;
+
 function corsHeaders(request) {
   const origin = request.headers.get("Origin") || "";
   if (!origin) return {};
   let requestOrigin = "";
   try { requestOrigin = new URL(request.url).origin; } catch {}
-  if (origin !== requestOrigin && !ALLOWED_CORS_ORIGINS.has(origin)) return null;
+  if (origin !== requestOrigin && !ALLOWED_CORS_ORIGINS.has(origin) && !EXTENSION_ORIGIN_RE.test(origin)) return null;
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST,OPTIONS",
-    "Access-Control-Allow-Headers": "Accept,Content-Type,X-Play-Country",
+    "Access-Control-Allow-Headers": "Accept,Content-Type,Authorization,Range,X-Play-Headers,X-Play-Country",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin"
   };

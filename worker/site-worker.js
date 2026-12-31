@@ -12,6 +12,8 @@ const ALLOWED_CORS_ORIGINS = new Set([
   "http://127.0.0.1:8000", "http://127.0.0.1:8080"
 ]);
 
+const EXTENSION_ORIGIN_RE = /^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|safari-web-extension:\/\/[0-9a-f-]{36})$/i;
+
 const ALLOWED_FDFE_PATHS = [
   /^\/fdfe\/search$/,
   /^\/fdfe\/searchList$/,
@@ -36,7 +38,7 @@ function corsHeaders(request) {
   let requestOrigin = "";
   try { requestOrigin = new URL(request.url).origin; } catch {}
   const sameOrigin = origin === requestOrigin;
-  if (!sameOrigin && !ALLOWED_CORS_ORIGINS.has(origin)) return null;
+  if (!sameOrigin && !ALLOWED_CORS_ORIGINS.has(origin) && !EXTENSION_ORIGIN_RE.test(origin)) return null;
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
